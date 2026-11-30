@@ -87,7 +87,13 @@ export function s3(options: S3FormFilesOptions): FormFileStorage {
       return new Uint8Array(await response.arrayBuffer())
     },
     async remove(keys) {
-      await Promise.all(keys.map(key => request('DELETE', key)))
+      await Promise.all(
+        keys.map(async key => {
+          const response = await request('DELETE', key)
+          if (!response.ok)
+            throw new Error(`Could not remove ${key}: ${response.status}`)
+        })
+      )
     }
   }
 }

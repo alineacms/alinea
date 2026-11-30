@@ -338,7 +338,7 @@
       "content": [
         {
           "_type": "text",
-          "text": "Use a private bucket. Visitors upload to it and editors who can read the form download from it, with short-lived urls the handler signs, and files are downloaded as attachments so browsers don't open them. An S3 or R2 bucket needs a CORS rule that allows PUT from your site with the headers `content-type` and `if-none-match`. You can also pass an object of your own with `write(key, content, type)`, `read(key)` and `remove(keys)`, and optionally `uploadUrl(key, size)` and `downloadUrl(key, name)` to sign those urls."
+          "text": "Use a bucket of its own for form files, not the one of your media: media are public, the files visitors send are not. Keep it private, so nothing in it can be listed or read without a url the handler signs. The handler writes, reads and deletes in it: for S3 give its key `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on the bucket or its prefix, for R2 a token with Object Read & Write on that bucket, and for Supabase pass a client made with the service role key, which may use a private bucket without policies of its own. Visitors upload to it and editors who can read the form download from it, with short-lived urls the handler signs, and files are downloaded as attachments so browsers don't open them. An S3 or R2 bucket needs a CORS rule that allows PUT from your site with the headers `content-type` and `if-none-match`. You can also pass an object of your own with `write(key, content, type)`, `read(key)` and `remove(keys)`, and optionally `uploadUrl(key, size)` and `downloadUrl(key, name)` to sign those urls."
         }
       ]
     },
@@ -423,7 +423,7 @@
       "content": [
         {
           "_type": "text",
-          "text": "Tickets to upload a file are signed with your API key and are valid for 15 minutes, for one file input of one form. A file that is uploaded but never submitted is removed after a day, and so are files of inputs the rules hid by the time the form was sent."
+          "text": "Tickets to upload a file are signed with your API key and are valid for 15 minutes, for one file input of one form. A file that is uploaded but never submitted is removed after a day, and so are files of inputs the rules hid by the time the form was sent. The files of a submission are removed from the database or bucket with it: when an editor deletes it, when it expires by Keep submissions and when its form entry is removed."
         }
       ]
     },
@@ -493,7 +493,7 @@
       "content": [
         {
           "_type": "text",
-          "text": "Each form takes at most 500 submissions and 1000 uploaded files per hour by default, so a flood of answers can't fill your database or bucket. Change the numbers with `rateLimit: {submissions, uploads}`, or turn the limits off with `rateLimit: false`. Uploads are counted again as the browser sends them, so a script can't collect tickets first and upload them all. Once a form took its share, visitors see a message asking to try again later."
+          "text": "Each form takes at most 500 submissions and 1000 uploaded files per hour by default, so a flood of answers can't fill your database or bucket. Change the numbers with `rateLimit: {submissions, uploads}`, or turn the limits off with `rateLimit: false`. Uploads are counted as their ticket is given and, when they pass through your handler, again as the browser sends them, so a script can't collect tickets first and upload them all. Once a form took its share, visitors see a message asking to try again later."
         }
       ]
     },
