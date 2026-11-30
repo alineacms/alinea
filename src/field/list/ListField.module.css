@@ -65,7 +65,7 @@
   position: absolute;
   top: 9px;
   right: 11px;
-  max-width: 50%;
+  max-width: 25%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
