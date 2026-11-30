@@ -11,7 +11,7 @@
       "content": [
         {
           "_type": "text",
-          "text": "Form entries made with `Form.type` keep the answers visitors sent in their Submissions tab, and set up what happens when a form is sent in their Notifications tab."
+          "text": "Form entries made with `Form.type` keep the answers visitors sent in their Submissions tab, and set up what happens when a form is sent in their Notifications tab. Another type that holds a form with `Field.form` gets these tabs with `Form.submissions(form)` and `Form.notifications(form)`."
         }
       ]
     },
@@ -757,7 +757,7 @@
       "content": [
         {
           "_type": "text",
-          "text": "A type that holds a form with `Field.form` gets the same settings with `...Form.limits()`, which adds the fields `limit` and `full`."
+          "text": "A type that holds a form with `Field.form` gets the same settings in its `Form.notifications(form)` tab."
         }
       ]
     },

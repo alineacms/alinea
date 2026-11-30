@@ -11,7 +11,7 @@
       "content": [
         {
           "_type": "text",
-          "text": "There are two ways to give editors a form builder. `Form.type` creates a type for form entries, with everything a form needs: the inputs, the answers visitors sent and the mails that go out. `Field.form` adds only the inputs, as a field of any type. Most sites want form entries."
+          "text": "There are two ways to give editors a form builder. `Form.type` creates a type for form entries, with everything a form needs: the inputs, the answers visitors sent and the mails that go out. `Field.form` adds the inputs as a field of any type, and `Form.submissions` and `Form.notifications` add the rest as tabs. Most sites want form entries."
         }
       ]
     },
@@ -238,14 +238,14 @@
       "content": [
         {
           "_type": "text",
-          "text": "Answers to it are checked and stored like those of form entries. Notification mails and the message after sending are only part of form entries. Add `Form.submissions()` to the tabs of the type to read the answers, and `Form.keep()` to choose how long they are kept:"
+          "text": "Answers to it are checked and stored like those of form entries. Add `Form.submissions(form)` to the tabs of the type to read the answers, and `Form.notifications(form)` for the mails, what the visitor sees after sending and how long submissions are kept. A form that is a page made with `Config.document` has the tabs of every other page, then those of the form:"
         }
       ]
     },
     {
       "_type": "CodeBlock",
       "_id": "3Lhf8045UFibTVdxtoSisz9q8PV",
-      "code": "import {Config, Field, Form} from 'alinea'\n\nexport const Event = Config.type('Event', {\n  fields: {\n    ...Field.tabs(\n      Field.tab('Event', {\n        fields: {\n          title: Field.text('Title'),\n          path: Field.path('Path'),\n          signUp: Field.form('Sign-up form', {inputs: Form.defaults}),\n          keep: Form.keep()\n        }\n      }),\n      Form.submissions()\n    )\n  }\n})",
+      "code": "import {Config, Field, Form} from 'alinea'\n\nconst form = Field.form('Form', {inputs: Form.defaults})\n\nexport const ContactPage = Config.document('Contact page', {\n  fields: {\n    intro: Field.richText('Intro')\n  },\n  seo: {},\n  details: {},\n  tabs: {\n    form: Field.tab('Form', {fields: {form}}),\n    submissions: Form.submissions(form),\n    notifications: Form.notifications(form)\n  }\n})",
       "fileName": "",
       "language": "tsx",
       "compact": false
@@ -282,7 +282,7 @@
       "content": [
         {
           "_type": "text",
-          "text": "The form has to be a field of the entry itself, not one inside a list or a block. An entry holds one form and its submissions are those of the entry, so a type with more than one `Field.form` is an error in your config. Keep submissions and Maximum submissions are only read from the fields of `Form.keep()` and `Form.limits()`, not from other fields with the same name."
+          "text": "The form has to be a field of the entry itself, not one inside a list or a block. An entry holds one form and its submissions are those of the entry, so a type with more than one `Field.form` is an error in your config. The mails, what happens after sending, Keep submissions and Maximum submissions are only read from the fields of `Form.notifications(form)`, not from other fields with the same name."
         }
       ]
     },

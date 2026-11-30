@@ -70,8 +70,11 @@ export type {
 } from '#/field/form/FormSubmission.js'
 export {
   formType as type,
-  keepFor as keep,
-  limitFields as limits,
+  notificationsTab as notifications,
   submissionsTab as submissions
 } from '#/field/form/FormType.js'
-export type {FormTypeConfig, FormTypeFields} from '#/field/form/FormType.js'
+export type {
+  FormNotificationFields,
+  FormTypeConfig,
+  FormTypeFields
+} from '#/field/form/FormType.js'

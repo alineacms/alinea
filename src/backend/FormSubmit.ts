@@ -44,8 +44,9 @@ import {
 } from '#/field/form/FormSubmission.js'
 import {
   type FormSettings,
-  formSettings,
-  isFormType
+  formKeys,
+  formParts,
+  formSettings
 } from '#/field/form/FormType.js'
 import {EntryReference} from '#/picker/entry/EntryReference.js'
 import {type FormLocation, fileInputs, loadForm} from './FormLoad.js'
@@ -152,12 +153,10 @@ export async function submitForm(
   const locale = entry.locale ?? null
   const text = translate(locale, forms.messages)
   const settings = formSettings(type, data)
+  const parts = formParts(type, data)
   const posted = new FormData()
   for (const [name, value] of request.data) posted.append(name, value)
-  const sent = () =>
-    type && isFormType(type)
-      ? afterSending(graph, data, locale)
-      : {ok: true as const}
+  const sent = () => afterSending(graph, parts, locale)
   const spam = spamReason(posted)
   if (spam) {
     console.warn(`Form ${request.entryId} taken for spam: ${spam}`)
@@ -242,14 +241,14 @@ export async function submitForm(
   }
   // Mails go out once the answers are kept, so none is sent for answers
   // that were lost
-  if (type && isFormType(type)) {
+  if (formKeys(type).mails) {
     // The dashboard is served by the site, at its admin path
     const site = Config.baseUrl(config) ?? handlerUrl
     const dashboard = site && new URL(Config.adminPath(config), site)
     const mails = formMails(
       Field.options(field).inputs,
       rows,
-      data.mails,
+      parts.mails,
       result.values,
       {
         locale,
@@ -262,7 +261,7 @@ export async function submitForm(
             })
           : undefined,
         entries: site
-          ? await entryUrls(graph, data.mails, site, locale)
+          ? await entryUrls(graph, parts.mails, site, locale)
           : undefined,
         messages: forms.messages
       }
@@ -538,16 +537,16 @@ async function sendMails(
   return sent.flat()
 }
 
-/** What a form made with `Form.type` does after it is sent */
+/** What a form with `Form.notifications` does after it is sent */
 async function afterSending(
   graph: Graph,
-  data: Record<string, unknown>,
+  {after, message, page: link}: Record<string, unknown>,
   locale: string | null
 ): Promise<FormResult> {
-  const message = typeof data.message === 'string' ? data.message.trim() : ''
-  if (data.after !== 'page')
-    return message ? {ok: true, confirmation: message} : {ok: true}
-  const page = isRecord(data.page) ? data.page[EntryReference.entry] : undefined
+  const text = typeof message === 'string' ? message.trim() : ''
+  if (after !== 'page')
+    return text ? {ok: true, confirmation: text} : {ok: true}
+  const page = isRecord(link) ? link[EntryReference.entry] : undefined
   if (typeof page !== 'string') return {ok: true}
   const url = await graph.first({
     id: page,

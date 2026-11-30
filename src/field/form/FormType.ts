@@ -24,6 +24,7 @@ import {number} from '#/field/number.js'
 import {path} from '#/field/path.js'
 import {richText} from '#/field/richtext.js'
 import {select} from '#/field/select.js'
+import type {SelectField} from '#/field/select/SelectField.js'
 import {tab, tabs} from '#/field/tabs.js'
 import {text} from '#/field/text.js'
 import {type FormField, condition, form} from './FormField.js'
@@ -64,13 +65,10 @@ export interface FormTypeConfig<
   shared?: boolean
 }
 
-/** The fields every form entry has, next to the fields of its type */
-export interface FormTypeFields<Type extends string> {
-  title: ReturnType<typeof text>
-  path: ReturnType<typeof path>
-  inputs: FormField<Type>
+/** The fields of the Notifications tab of a form */
+export interface FormNotificationFields {
   mails: FormMailList
-  after: ReturnType<typeof afterSending>
+  after: SelectField<'message' | 'page', 'message' | 'page'>
   message: ReturnType<typeof text>
   page: ReturnType<typeof entry>
   keep: ReturnType<typeof keepFor>
@@ -78,12 +76,19 @@ export interface FormTypeFields<Type extends string> {
   full: ReturnType<typeof limitFields>['full']
 }
 
+/** The fields every form entry has, next to the fields of its type */
+export interface FormTypeFields<
+  Type extends string
+> extends FormNotificationFields {
+  title: ReturnType<typeof text>
+  path: ReturnType<typeof path>
+  inputs: FormField<Type>
+}
+
 /** The metadata of a form that is a page, made with `seo` or `details` */
 export type FormPageFields<Seo, Details> = [Seo | Details] extends [undefined]
   ? {}
   : {metadata: MetadataField} & NonNullable<Seo> & NonNullable<Details>
-
-const formTypes = new WeakSet<Type>()
 
 /** A notification mail as it is stored */
 export interface FormMailRow extends ListRow {
@@ -110,7 +115,6 @@ export type FormMailList = ListField<
 >
 
 /** The notification mails of a form, sent when it is submitted */
-
 function mailList(inputsField: FormField, shared?: boolean): FormMailList {
   const inputs = Field.options(inputsField).inputs
   const emailInputs = (get: FieldGetter) => {
@@ -181,7 +185,7 @@ function mailList(inputsField: FormField, shared?: boolean): FormMailList {
       })
     }
   })
-  return track.options(
+  const list = track.options(
     new ListField<
       FormMailRow,
       FormMailRow,
@@ -224,31 +228,105 @@ function mailList(inputsField: FormField, shared?: boolean): FormMailList {
       }
     }
   )
-}
-
-/** Whether a type was made with `Form.type` */
-export function isFormType(type: Type): boolean {
-  return formTypes.has(type)
+  return part('mails', list)
 }
 
 /**
- * A tab with the submissions of the form in an entry, for types that hold a
- * form with `Field.form`, eg. `tabs(tab('Content', {...}), Form.submissions())`
+ * A tab with the submissions of a form, eg.
+ * `tabs(tab('Content', {fields: {form}}), Form.submissions(form))`
  */
-export function submissionsTab(label = 'Submissions') {
+export function submissionsTab(
+  form: FormField,
+  label = 'Submissions'
+): Type<{}> {
   return tab(label, {
     icon: IcOutlineTableRows,
     view: viewKeys.FormSubmissions
   })
 }
 
-type FormSetting = 'keep' | 'limit' | 'full'
+/**
+ * A tab with the mails a form sends, what visitors see after sending and how
+ * long submissions are kept, eg.
+ * `tabs(tab('Content', {fields: {form}}), Form.notifications(form))`
+ */
+export function notificationsTab(
+  form: FormField,
+  label = 'Notifications'
+): Type<FormNotificationFields> {
+  const after = part(
+    'after',
+    select('After sending', {
+      options: {message: 'Show a message', page: 'Go to a page'},
+      initialValue: 'message'
+    })
+  )
+  const message = part(
+    'message',
+    text('Message', {
+      multiline: true,
+      help: 'Shown to the visitor instead of the form'
+    })
+  )
+  const page = part(
+    'page',
+    entry('Page', {help: 'Where the visitor goes after sending'})
+  )
+  track.options(message, get => ({hidden: get(after) === 'page'}))
+  track.options(page, get => ({hidden: get(after) !== 'page'}))
+  return tab(label, {
+    icon: IcRoundSend,
+    fields: {
+      mails: mailList(form, Field.options(form).shared),
+      after,
+      message,
+      page,
+      keep: keepFor(),
+      ...limitFields()
+    }
+  })
+}
 
-const settingFields = new WeakMap<object, FormSetting>()
+type FormPart =
+  | 'mails'
+  | 'after'
+  | 'message'
+  | 'page'
+  | 'keep'
+  | 'limit'
+  | 'full'
 
-function setting<F extends object>(name: FormSetting, field: F): F {
-  settingFields.set(field, name)
+// Parts are found by the field they are, under any key, so another field
+// named `mails` or `keep` is not taken for one
+const parts = new WeakMap<object, FormPart>()
+
+function part<F extends object>(name: FormPart, field: F): F {
+  parts.set(field, name)
   return field
+}
+
+/** The keys the parts of a form are stored under in entries of a type */
+export function formKeys(
+  type: Type | undefined
+): Partial<Record<FormPart, string>> {
+  const found: Partial<Record<FormPart, string>> = {}
+  if (type)
+    for (const [key, field] of entries(Type.fields(type))) {
+      const name = parts.get(field)
+      if (name) found[name] = key
+    }
+  return found
+}
+
+/** The parts of a form in the data of an entry, by what they are */
+export function formParts(
+  type: Type | undefined,
+  data: Record<string, unknown>
+): Partial<Record<FormPart, unknown>> {
+  const found: Partial<Record<FormPart, unknown>> = {}
+  for (const [name, key] of entries(formKeys(type)))
+    found[name as FormPart] = data[key!]
+  return found
 }
 
 export interface FormSettings {
@@ -262,20 +340,12 @@ export interface FormSettings {
 
 const day = 24 * 60 * 60
 
-/**
- * The settings of a form entry, read from the fields made with `Form.keep`
- * and `Form.limits` only: another field named `keep` is not one of them
- */
+/** The settings of a form entry, read from its `Form.notifications` */
 export function formSettings(
   type: Type | undefined,
   data: Record<string, unknown>
 ): FormSettings {
-  const found: Partial<Record<FormSetting, unknown>> = {}
-  if (type)
-    for (const [key, field] of entries(Type.fields(type))) {
-      const name = settingFields.get(field)
-      if (name) found[name] = data[key]
-    }
+  const found = formParts(type, data)
   const days = Number(found.keep)
   const limit = Number(found.limit)
   return {
@@ -285,12 +355,9 @@ export function formSettings(
   }
 }
 
-/**
- * How long submissions are kept, in days, for the privacy of visitors. Add
- * it to a type that holds a form with `Field.form`.
- */
-export function keepFor() {
-  return setting(
+/** How long submissions are kept, in days, for the privacy of visitors */
+function keepFor() {
+  return part(
     'keep',
     select('Keep submissions', {
       options: {
@@ -309,11 +376,10 @@ export function keepFor() {
 
 /**
  * How many submissions a form takes, eg. the places on a waiting list, and
- * what visitors see once it is full. Spread them into a type that holds a
- * form with `Field.form`.
+ * what visitors see once it is full
  */
-export function limitFields() {
-  const limit = setting(
+function limitFields() {
+  const limit = part(
     'limit',
     number('Maximum submissions', {
       minValue: 1,
@@ -324,7 +390,7 @@ export function limitFields() {
   )
   return {
     limit,
-    full: setting(
+    full: part(
       'full',
       track.options(
         text('Message when full', {
@@ -335,13 +401,6 @@ export function limitFields() {
       )
     )
   }
-}
-
-function afterSending() {
-  return select('After sending', {
-    options: {message: 'Show a message', page: 'Go to a page'},
-    initialValue: 'message'
-  })
 }
 
 /**
@@ -374,7 +433,6 @@ export function formType<
     TabFields<Tabs> &
     FormPageFields<Seo, Details>
 > {
-  const after = afterSending()
   const inputsField = form('Inputs', {inputs, shared})
   const formFields = {
     title: text('Title', {required: true, width: 0.5}),
@@ -390,33 +448,15 @@ export function formType<
     icon: IcRoundRule,
     ...config,
     // Tabs are a section, typed by the fields they hold
-    fields: <any>tabs(
-      tab('Form', {icon: IcRoundEdit, fields: formFields}),
-      ...values(extraTabs),
-      submissionsTab(),
-      tab('Notifications', {
-        icon: IcRoundSend,
-        fields: {
-          mails: mailList(inputsField, shared),
-          after,
-          message: track.options(
-            text('Message', {
-              multiline: true,
-              help: 'Shown to the visitor instead of the form'
-            }),
-            get => ({hidden: get(after) === 'page'})
-          ),
-          page: track.options(
-            entry('Page', {help: 'Where the visitor goes after sending'}),
-            get => ({hidden: get(after) !== 'page'})
-          ),
-          keep: keepFor(),
-          ...limitFields()
-        }
-      }),
-      ...(page ? [page.seo, page.details] : [])
+    fields: <any>(
+      tabs(
+        tab('Form', {icon: IcRoundEdit, fields: formFields}),
+        ...values(extraTabs),
+        submissionsTab(inputsField),
+        notificationsTab(inputsField),
+        ...(page ? [page.seo, page.details] : [])
+      )
     )
   })
-  formTypes.add(result)
   return (page ? asDocument(result) : result) as any
 }

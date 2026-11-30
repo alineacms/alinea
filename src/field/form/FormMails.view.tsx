@@ -2,7 +2,7 @@ import {Badge, ListError} from '#/components.js'
 import {Field} from '#/core/Field.js'
 import {isRecord} from '#/core/util/Objects.js'
 import {useOtherVersions} from '#/dashboard/app/useMissingLanguages.js'
-import {fieldSharingContext} from '#/dashboard/contexts.js'
+import {fieldSharingContext, useFieldInfo} from '#/dashboard/contexts.js'
 import {IcRoundCallSplit} from '#/dashboard/icons.js'
 import {
   type ListFieldBadgesProps,
@@ -30,20 +30,20 @@ export function FormMailsView({field}: FormMailsViewProps) {
   return (
     <fieldSharingContext.Provider value={isSharedFormField}>
       {view}
-      <FormMailLanguages />
+      <FormMailLanguages field={field} />
     </fieldSharingContext.Provider>
   )
 }
 
 /** The `{{key}}` problems of the texts of the other languages */
-function FormMailLanguages() {
+function FormMailLanguages({field}: FormMailsViewProps) {
+  const {key} = useFieldInfo(field)
   const keys = useFormKeys()
   const versions = useOtherVersions()
   const problems = useMemo(() => {
     const result = new Set<string>()
     for (const version of versions) {
-      // Form.type keeps its mails under this key
-      const {mails} = version.data as {mails?: unknown}
+      const mails = version.data[key]
       if (!Array.isArray(mails)) continue
       for (const mail of mails.filter(isRecord)) {
         const problem = mailTextProblem(mail, keys, version.locale!)
@@ -51,7 +51,7 @@ function FormMailLanguages() {
       }
     }
     return [...result]
-  }, [keys, versions])
+  }, [key, keys, versions])
   return problems.map(problem => <ListError key={problem}>{problem}</ListError>)
 }
 

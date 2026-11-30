@@ -30,11 +30,15 @@ const Named = Config.document('Named', {
   }
 })
 
-const Kept = Config.document('Kept', {
-  fields: {
-    inputs: Field.form('Inputs', {inputs: Form.defaults}),
-    retention: Form.keep(),
-    ...Form.limits()
+const form = Field.form('Form', {inputs: Form.defaults})
+
+// A form that is a page, with the tabs of Form.type
+const FormPage = Config.document('Form page', {
+  fields: {},
+  tabs: {
+    form: Field.tab('Form', {fields: {form}}),
+    submissions: Form.submissions(form),
+    notifications: Form.notifications(form)
   }
 })
 
@@ -72,7 +76,7 @@ async function setup({
   dev = false
 }: SetupOptions = {}) {
   const cms = createCMS({
-    schema: {Contact, ServiceForm, Named, Kept, Page},
+    schema: {Contact, ServiceForm, Named, FormPage, Page},
     workspaces: {main: locale ? translated : main}
   })
   const db = new LocalDB(cms.config)
@@ -489,7 +493,7 @@ test('answers sent at the same time pass the checks one at a time', async () => 
   expect((await full.store.listSubmissions(full.entryId)).total).toBe(1)
 })
 
-test('settings are read from the fields of Form.keep and Form.limits', async () => {
+test('settings are read from the fields of Form.notifications', async () => {
   const later = Date.now() / 1000 + 31 * 24 * 60 * 60
   const ann = {name: 'Ann', email: 'ann@example.com'}
   const named = await setup({
@@ -501,13 +505,62 @@ test('settings are read from the fields of Form.keep and Form.limits', async () 
   await named.store.purgeSubmissions(later)
   expect((await named.store.listSubmissions(named.entryId)).total).toBe(2)
   const kept = await setup({
-    form: Kept,
-    set: {title: 'Kept', inputs: rows, retention: '30', limit: 1}
+    form: FormPage,
+    set: {title: 'Kept', form: rows, keep: '30', limit: 1}
   })
   expect((await kept.submit(ann)).body.ok).toBe(true)
   expect((await kept.submit(ann)).body.ok).toBe(false)
   await kept.store.purgeSubmissions(later)
   expect((await kept.store.listSubmissions(kept.entryId)).total).toBe(0)
+})
+
+test('a page with Form.notifications sends its mails and its message', async () => {
+  const sent: Array<FormMail> = []
+  const {submit} = await setup({
+    form: FormPage,
+    set: {
+      title: 'Contact',
+      path: 'contact',
+      form: rows,
+      message: 'Thanks!',
+      mails: [
+        {
+          _id: 'desk',
+          _index: 'a0',
+          _type: 'mail',
+          name: 'Helpdesk',
+          to: 'address',
+          address: 'desk@example.com',
+          subject: 'From {{name}}',
+          body: 'Hi'
+        }
+      ]
+    },
+    forms: {mailer: mail => void sent.push(mail)}
+  })
+  const result = await submit({name: 'Ann', email: 'ann@example.com'})
+  expect(result.body).toEqual({ok: true, confirmation: 'Thanks!'})
+  expect(sent.map(mail => mail.subject)).toEqual(['From Ann'])
+})
+
+test('a page with Form.notifications goes to a page after sending', async () => {
+  const {db, submit} = await setup({
+    form: FormPage,
+    set: {
+      title: 'Contact',
+      path: 'contact',
+      form: rows,
+      after: 'page',
+      page: {_id: 'link', _type: 'entry', _entry: 'thanks'}
+    }
+  })
+  await db.create({
+    type: Page,
+    id: 'thanks',
+    set: {title: 'Thanks', path: 'thanks'}
+  })
+  const result = await submit({name: 'Ann', email: 'ann@example.com'})
+  expect(result.body).toEqual({ok: true, redirect: '/thanks'})
 })
 
 test('a form goes to the page in its own language', async () => {

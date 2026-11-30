@@ -13,6 +13,7 @@ import {
   formDefinition
 } from '#/field/form/FormDefinition.js'
 import {formOf} from '#/field/form/FormField.js'
+import {formKeys} from '#/field/form/FormType.js'
 import type {Input} from '#/field/form/FormInput.js'
 import {fillForm, fillMails} from '#/field/form/FormShare.js'
 
@@ -59,7 +60,7 @@ export async function loadForm(
   const {key, field} = form
   const options = Field.options(field)
   const data = options.shared
-    ? withFallbacks(config, versions, entry, key, options.inputs)
+    ? withFallbacks(config, versions, entry, key, options.inputs, type)
     : entry.data
   const rows = data[key]
   const inputs = formInputs(formDefinition(options.inputs, rows))
@@ -76,9 +77,11 @@ function withFallbacks(
   versions: Array<FormVersion>,
   entry: FormVersion,
   key: string,
-  inputs: Record<string, Input>
+  inputs: Record<string, Input>,
+  type: Type
 ): Record<string, unknown> {
   const {data} = entry
+  const mails = formKeys(type).mails
   if (!entry.locale) return data
   const root = rootOf(config, entry)
   const others = Root.fallbackOrder(
@@ -93,12 +96,13 @@ function withFallbacks(
       data[key],
       others.map(other => other[key])
     ),
-    ...('mails' in data && {
-      mails: fillMails(
-        data.mails,
-        others.map(other => other.mails)
-      )
-    })
+    ...(mails &&
+      mails in data && {
+        [mails]: fillMails(
+          data[mails],
+          others.map(other => other[mails])
+        )
+      })
   }
 }
 
