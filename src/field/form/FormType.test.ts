@@ -49,3 +49,28 @@ test('an entry holds one form', () => {
     'Type "Survey" has more than one Field.form (before, after), an entry holds one form'
   )
 })
+
+test('a form is not found inside a list', () => {
+  const Survey = Config.document('Survey', {
+    fields: {
+      steps: Field.list('Steps', {
+        schema: {
+          step: Config.type('Step', {
+            fields: {form: Field.form('Form', {inputs: Form.defaults})}
+          })
+        }
+      })
+    }
+  })
+  const pages = Config.root('Pages')
+  expect(() =>
+    createCMS({
+      schema: {Survey},
+      workspaces: {
+        main: Config.workspace('Main', {source: 'content', roots: {pages}})
+      }
+    })
+  ).toThrow(
+    'Type "Survey" has a Field.form inside "steps", place it in a tab or the fields of the type'
+  )
+})
