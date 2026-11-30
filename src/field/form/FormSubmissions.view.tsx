@@ -759,12 +759,12 @@ function SubmissionFiles({entryId, input, files}: SubmissionFilesProps) {
   const list = Array.isArray(files) ? (files as Array<FormFileRef>) : []
 
   async function download(file: FormFileRef) {
-    const blob = await store.get(clientAtom).submissionFile(entryId, file.id)
-    const url = URL.createObjectURL(blob)
+    const url = await store.get(clientAtom).submissionFile(entryId, file.id)
     const link = document.createElement('a')
     link.href = url
     link.download = file.name
     link.click()
+    // Does nothing for a signed url of forms.files
     URL.revokeObjectURL(url)
   }
 

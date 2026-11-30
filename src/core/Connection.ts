@@ -63,8 +63,11 @@ export interface LocalConnection
     status: SubmissionStatus
   ): Promise<void>
   deleteSubmission(entryId: string, id: string): Promise<void>
-  /** A file of a submission, for editors who can read its form */
-  submissionFile(entryId: string, id: string): Promise<Blob>
+  /**
+   * A url that downloads a file of a submission, for editors who can read
+   * its form: a signed url of `forms.files`, or an object url of its bytes
+   */
+  submissionFile(entryId: string, id: string): Promise<string>
   /**
    * Listen for the handler running another config than this connection was
    * built with, as after a deploy. Returns a function that stops listening.
@@ -232,7 +235,14 @@ export interface PrepareUploadRequest {
 
 /** Where to upload the file, and the token the submission refers to it by */
 export type PrepareUploadResult =
-  | {ok: true; url: string; method: 'PUT'; token: string}
+  | {
+      ok: true
+      url: string
+      method: 'PUT'
+      /** Headers the browser sends along with the file */
+      headers?: Record<string, string>
+      token: string
+    }
   | {ok: false; message: string}
 
 /** What a site sends to the handler for a visitor's answers */

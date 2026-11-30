@@ -61,6 +61,20 @@ export interface FormFileStorage {
   write(key: string, content: Uint8Array, type: string): Promise<void>
   read(key: string): Promise<Uint8Array | undefined>
   remove(keys: Array<string>): Promise<void>
+  /**
+   * A signed url the browser of a visitor uploads a file of this size to,
+   * so it does not pass through the handler. It may only create the file,
+   * not replace it, and is valid for 15 minutes.
+   */
+  uploadUrl?(key: string, size: number): Promise<FormUploadUrl>
+  /** A short-lived signed url that downloads a file as `name` */
+  downloadUrl?(key: string, name: string): Promise<string>
+}
+
+/** Where the browser uploads a file to, with the headers it sends along */
+export interface FormUploadUrl {
+  url: string
+  headers?: Record<string, string>
 }
 
 /** How often a visitor may send to one form, per hour */
@@ -240,7 +254,7 @@ export function formsOf(client: () => Promise<FormsClient>): Forms {
  * uploaded. What went wrong beyond that is for the console.
  */
 export async function uploadFile(
-  ticket: {url: string; method: 'PUT'},
+  ticket: {url: string; method: 'PUT'; headers?: Record<string, string>},
   file: Blob,
   locale?: string | null,
   messages?: FormLocaleMessages
@@ -249,24 +263,30 @@ export async function uploadFile(
     console.error(`Alinea could not upload a file: ${problem}`, ...details)
     return translate(locale, messages)({code: 'uploadFailed'})
   }
+  const url = URL.parse(ticket.url)
+  // Otherwise it goes straight to the bucket of forms.files
+  const handled = url?.searchParams.get('action') === 'formUpload'
   let response: Response
   try {
     response = await fetch(ticket.url, {
       method: ticket.method,
-      headers: {'content-type': file.type || 'application/octet-stream'},
+      headers: {
+        'content-type': file.type || 'application/octet-stream',
+        ...ticket.headers
+      },
       body: file
     })
   } catch (cause) {
-    // Browsers ask the handler first when it is on another origin than the
-    // page, which a route without OPTIONS does not answer for it
-    return failed(
-      `${URL.parse(ticket.url)?.origin} could not be reached, export OPTIONS ` +
-        'from the route of createHandler',
-      cause
-    )
+    // Browsers ask first when the url is on another origin than the page,
+    // which a route without OPTIONS or a bucket without CORS does not answer
+    const hint = handled
+      ? 'export OPTIONS from the route of createHandler'
+      : 'the bucket must allow PUT from the site (CORS)'
+    return failed(`${url?.origin} could not be reached, ${hint}`, cause)
   }
   if (response.ok) return undefined
   const text = await response.text()
+  if (!handled) return failed(`the bucket answered ${response.status}`, text)
   const refused = parseRefusal(text)
   if (refused) return refused
   // Routes made before forms had file inputs only export GET and POST

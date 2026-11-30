@@ -49,7 +49,7 @@ export function createTestConnection(
       return Promise.resolve()
     },
     submissionFile() {
-      return Promise.resolve(new Blob(['file']))
+      return Promise.resolve('data:text/plain,file')
     },
     deleteSubmission(entryId, id) {
       submissions = submissions.filter(

@@ -219,7 +219,7 @@ export class DemoConnection implements LocalConnection {
 
   async deleteSubmission(): Promise<void> {}
 
-  async submissionFile(): Promise<Blob> {
+  async submissionFile(): Promise<string> {
     throw new Error('The demo has no submissions')
   }
 

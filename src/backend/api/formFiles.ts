@@ -5,6 +5,8 @@ export type {FormFileStorage} from '#/core/Forms.js'
 
 /** How long the handler takes to read, write or remove a file */
 const requestLifetime = 60
+/** As long as the ticket of the upload, see `prepareUpload` */
+const uploadLifetime = 15 * 60
 
 export interface S3FormFilesOptions extends Pick<
   S3UploadsOptions,
@@ -22,10 +24,13 @@ export interface S3FormFilesOptions extends Pick<
 
 /**
  * Keeps the files visitors upload to forms in an S3 bucket, or one that
- * speaks S3 such as R2. Use a private bucket: the files are only read by the
- * handler, for editors who can read the form.
+ * speaks S3 such as R2. Use a private bucket: visitors upload to it and
+ * editors download from it with urls the handler signs. Its CORS rules must
+ * allow PUT from the site with the headers content-type and if-none-match.
  */
 export function s3(options: S3FormFilesOptions): FormFileStorage {
+  const objectUrl = (key: string) =>
+    s3ObjectUrl(options, `${options.prefix ?? ''}${key}`)
   async function request(
     method: 'GET' | 'PUT' | 'DELETE',
     key: string,
@@ -34,12 +39,38 @@ export function s3(options: S3FormFilesOptions): FormFileStorage {
     const url = await presignS3Url({
       ...options,
       method,
-      url: s3ObjectUrl(options, `${options.prefix ?? ''}${key}`),
+      url: objectUrl(key),
       expiresIn: requestLifetime
     })
     return fetch(url, {...init, method})
   }
   return {
+    async uploadUrl(key, size) {
+      // The url can be used until it expires, as a conditional write it can
+      // not replace the file once it was checked
+      const headers = {'if-none-match': '*'}
+      const url = await presignS3Url({
+        ...options,
+        method: 'PUT',
+        url: objectUrl(key),
+        expiresIn: uploadLifetime,
+        headers: {...headers, 'content-length': String(size)}
+      })
+      return {url, headers}
+    },
+    async downloadUrl(key, name) {
+      const url = objectUrl(key)
+      url.searchParams.set(
+        'response-content-disposition',
+        `attachment; filename*=UTF-8''${encodeURIComponent(name)}`
+      )
+      return presignS3Url({
+        ...options,
+        method: 'GET',
+        url,
+        expiresIn: requestLifetime
+      })
+    },
     async write(key, content, type) {
       const response = await request('PUT', key, {
         body: new Uint8Array(content),
@@ -75,6 +106,14 @@ export interface SupabaseFormFilesBucket {
   ): PromiseLike<SupabaseResult<unknown>>
   download(path: string): PromiseLike<SupabaseResult<Blob>>
   remove(paths: Array<string>): PromiseLike<SupabaseResult<unknown>>
+  createSignedUploadUrl(
+    path: string
+  ): PromiseLike<SupabaseResult<{signedUrl: string}>>
+  createSignedUrl(
+    path: string,
+    expiresIn: number,
+    options: {download: string}
+  ): PromiseLike<SupabaseResult<{signedUrl: string}>>
 }
 
 /**
@@ -83,6 +122,19 @@ export interface SupabaseFormFilesBucket {
  */
 export function supabase(bucket: SupabaseFormFilesBucket): FormFileStorage {
   return {
+    // A signed upload url does not replace a file that exists
+    async uploadUrl(key) {
+      const {data, error} = await bucket.createSignedUploadUrl(key)
+      if (!data) throw error
+      return {url: data.signedUrl}
+    },
+    async downloadUrl(key, name) {
+      const {data, error} = await bucket.createSignedUrl(key, requestLifetime, {
+        download: name
+      })
+      if (!data) throw error
+      return data.signedUrl
+    },
     async write(key, content, type) {
       const {error} = await bucket.upload(key, content, {contentType: type})
       if (error) throw error

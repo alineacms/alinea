@@ -1,6 +1,5 @@
 import {SubmissionStore} from '#/backend/api/SubmissionStore.js'
 import {composeBackend} from '#/backend/api/CreateBackend.js'
-import {MissingCredentialsError} from '#/backend/Auth.js'
 import {createHandler} from '#/backend/Handler.js'
 import {createCMS} from '#/core.js'
 import type {
@@ -10,7 +9,7 @@ import type {
   RequestContext
 } from '#/core/Connection.js'
 import {Entry} from '#/core/Entry.js'
-import type {FormsOptions} from '#/core/Forms.js'
+import type {FormFileStorage, FormsOptions} from '#/core/Forms.js'
 import {LocalDB} from '#/database/LocalDB.js'
 import {Config, Field, Form} from '#/index.js'
 import {Database as BunSqlite} from 'bun:sqlite'
@@ -59,10 +58,11 @@ async function setup(forms?: FormsOptions) {
     cms,
     db,
     forms,
-    remote() {
+    remote(context) {
       return composeBackend(db, store, {
+        // Requests without the api key are of an editor
         async verify(): Promise<AuthedContext> {
-          throw new MissingCredentialsError('Missing user credentials')
+          return {...context, token: 'test', user: {roles: ['admin'], sub: 'a'}}
         }
       })
     }
@@ -331,4 +331,80 @@ test('a browser on another origin may upload', async () => {
   expect(response.status).toBe(204)
   expect(response.headers.get('access-control-allow-origin')).toBe('*')
   expect(response.headers.get('access-control-allow-methods')).toBe('PUT')
+})
+
+function bucket() {
+  const kept = new Map<string, Uint8Array>()
+  const files: FormFileStorage = {
+    async write(key, content) {
+      kept.set(key, content)
+    },
+    async read(key) {
+      return kept.get(key)
+    },
+    async remove(keys) {
+      for (const key of keys) kept.delete(key)
+    },
+    async uploadUrl(key, size) {
+      return {
+        url: `https://bucket.example.com/${key}?size=${size}`,
+        headers: {'if-none-match': '*'}
+      }
+    },
+    async downloadUrl(key, name) {
+      return `https://bucket.example.com/${key}?name=${name}`
+    }
+  }
+  // The browser of the visitor puts the file in the bucket
+  const put = (url: string, content: Uint8Array) =>
+    kept.set(new URL(url).pathname.slice(1), content)
+  return {kept, files, put}
+}
+
+test('files are uploaded to a bucket that signs urls', async () => {
+  const {kept, files, put} = bucket()
+  const {entryId, store, prepare, submit, handle} = await setup({files})
+  const ticket = await prepare('error.png', png.length)
+  if (!ticket.ok) throw new Error(ticket.message)
+  const key = new URL(ticket.url).pathname.slice(1)
+  expect(ticket.url).toBe(
+    `https://bucket.example.com/${key}?size=${png.length}`
+  )
+  expect(ticket.headers).toEqual({'if-none-match': '*'})
+  const [, id] = key.split('/')
+  const row = await store.readFormFile(entryId, id)
+  expect(row?.content).toBeNull()
+  expect(row?.submissionId).toBeNull()
+  put(ticket.url, png)
+  expect(await submit([['screenshot', ticket.token]])).toEqual({ok: true})
+  expect(kept.has(key)).toBe(true)
+  const response = await handle(
+    new Request(
+      `http://localhost/api?action=submissionFile&entryId=${entryId}&id=${id}`,
+      {headers: {accept: 'application/json'}}
+    ),
+    context
+  )
+  expect(await response.json()).toEqual({
+    url: `https://bucket.example.com/${key}?name=error.png`
+  })
+})
+
+test('files uploaded to a bucket are checked as they are submitted', async () => {
+  const {kept, files, put} = bucket()
+  const {prepare, submit} = await setup({files})
+  async function send(content?: Uint8Array) {
+    const ticket = await prepare('error.png', png.length)
+    if (!ticket.ok) throw new Error(ticket.message)
+    if (content) put(ticket.url, content)
+    const result = await submit([['screenshot', ticket.token]])
+    return result.codes?.screenshot
+  }
+  expect(await send()).toBe('uploadAgain')
+  expect(await send(png.slice(1))).toBe('uploadFailed')
+  const script = new TextEncoder().encode('#!/bin/sh\nexit 0')
+  expect(await send(script.slice(0, png.length))).toBe('fileMismatch')
+  expect(kept.size).toBe(0)
+  expect(await send(png)).toBeUndefined()
+  expect(kept.size).toBe(1)
 })

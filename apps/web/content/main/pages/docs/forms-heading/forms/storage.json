@@ -338,7 +338,7 @@
       "content": [
         {
           "_type": "text",
-          "text": "Use a private bucket. The files are only read by the handler, for editors who can read the form, and are downloaded as attachments so browsers don't open them. You can also pass an object of your own with `write(key, content, type)`, `read(key)` and `remove(keys)`."
+          "text": "Use a private bucket. Visitors upload to it and editors who can read the form download from it, with short-lived urls the handler signs, and files are downloaded as attachments so browsers don't open them. An S3 or R2 bucket needs a CORS rule that allows PUT from your site with the headers `content-type` and `if-none-match`. You can also pass an object of your own with `write(key, content, type)`, `read(key)` and `remove(keys)`, and optionally `uploadUrl(key, size)` and `downloadUrl(key, name)` to sign those urls."
         }
       ]
     },
@@ -433,7 +433,7 @@
       "content": [
         {
           "_type": "text",
-          "text": "Uploads pass through your handler route, so the limits of your host on the size of a request apply. On Vercel a function receives at most 4.5 MB, keep the maximum size of file inputs below that."
+          "text": "With a bucket in `forms.files`, visitors upload straight to it and editors download from it. Otherwise uploads pass through your handler route, so the limits of your host on the size of a request apply. On Vercel a function receives at most 4.5 MB, keep the maximum size of file inputs below that."
         }
       ]
     },

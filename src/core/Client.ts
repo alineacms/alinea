@@ -269,14 +269,19 @@ export class Client implements LocalConnection {
     ).then(res => this.#failOnHttpError(res, false))
   }
 
-  async submissionFile(entryId: string, id: string): Promise<Blob> {
+  async submissionFile(entryId: string, id: string): Promise<string> {
     const response = await this.#request({
       action: HandleAction.SubmissionFile,
       entryId,
       id
     })
     if (!response.ok) throw new Error(`Could not download the file`)
-    return response.blob()
+    const type = response.headers.get('content-type') ?? ''
+    if (type.startsWith('application/json')) {
+      const {url} = (await response.json()) as {url: string}
+      return url
+    }
+    return URL.createObjectURL(await response.blob())
   }
 
   formStatus(location: FormStatusRequest): Promise<FormStatus> {

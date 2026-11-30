@@ -3,9 +3,10 @@ import type {
   FormFileRef,
   PrepareUploadRequest,
   PrepareUploadResult,
+  StoredFormFile,
   SubmissionsApi
 } from '#/core/Connection.js'
-import type {FormsOptions} from '#/core/Forms.js'
+import type {FormFileStorage, FormsOptions} from '#/core/Forms.js'
 import type {Graph} from '#/core/Graph.js'
 import {HttpError} from '#/core/HttpError.js'
 import {createId} from '#/core/Id.js'
@@ -80,7 +81,9 @@ function maxSize(config: Config, input: FormInputData): number {
 
 /**
  * Checks a file a visitor is about to upload against its input and gives
- * a signed ticket to upload it with, see `receiveUpload`
+ * a signed ticket to upload it with, see `receiveUpload`. When `forms.files`
+ * signs upload urls the browser uploads to it, and the file is checked as
+ * it is submitted.
  */
 export async function prepareUpload(
   config: Config,
@@ -131,6 +134,12 @@ export async function prepareUpload(
     {...ticket, iat: issuedAt, exp: issuedAt + ticketLifetime},
     secret
   )
+  const {files} = forms
+  if (files?.uploadUrl) {
+    const {url, headers} = await files.uploadUrl(fileKey(ticket), ticket.size)
+    await submissionStore(api).storeFormFile(storedFile(ticket, null))
+    return {ok: true, url, method: 'PUT', headers, token}
+  }
   const url = new URL(handlerUrl)
   url.searchParams.set('action', HandleAction.FormUpload)
   url.searchParams.set('token', token)
@@ -191,30 +200,52 @@ export async function receiveUpload(
   // The row is stored first so a ticket that is sent again is refused before
   // it overwrites the bytes in forms.files
   try {
-    await store.storeFormFile({
-      id: ticket.id,
-      entryId: ticket.entryId,
-      input: ticket.input,
-      name: ticket.name,
-      size: ticket.size,
-      type: ticket.type,
-      submissionId: null,
-      content: forms.files ? null : content,
-      visitor: ticket.visitor ?? null,
-      createdAt: Math.floor(Date.now() / 1000)
-    })
+    await store.storeFormFile(storedFile(ticket, forms.files ? null : content))
   } catch (error) {
     const [stored] = await store.formFiles(ticket.entryId, [ticket.id])
     if (stored) return fail(409, {code: 'uploadAgain'})
     throw error
   }
   if (forms.files)
-    await forms.files.write(
-      fileKey({entryId: ticket.entryId, id: ticket.id}),
-      content,
-      ticket.type
-    )
+    await forms.files.write(fileKey(ticket), content, ticket.type)
   return new Response(null, {status: 204, headers: uploadCors})
+}
+
+function storedFile(
+  ticket: UploadTicket,
+  content: Uint8Array | null
+): StoredFormFile {
+  return {
+    id: ticket.id,
+    entryId: ticket.entryId,
+    input: ticket.input,
+    name: ticket.name,
+    size: ticket.size,
+    type: ticket.type,
+    submissionId: null,
+    content,
+    visitor: ticket.visitor ?? null,
+    createdAt: Math.floor(Date.now() / 1000)
+  }
+}
+
+/**
+ * What is wrong with a file the browser uploaded to `forms.files` itself.
+ * Its first bytes must fit its name, as `receiveUpload` checks.
+ */
+async function uploadProblem(
+  files: FormFileStorage,
+  ticket: UploadTicket
+): Promise<FormMessage | undefined> {
+  const key = fileKey(ticket)
+  const content = await files.read(key)
+  if (!content) return {code: 'uploadAgain'}
+  const problem: FormMessage | undefined =
+    content.byteLength !== ticket.size
+      ? {code: 'uploadFailed'}
+      : contentProblem(ticket, content)
+  if (problem) await files.remove([key])
+  return problem
 }
 
 /** The body of a request, or undefined once it is longer than the limit */
@@ -254,6 +285,7 @@ type ResolvedFiles =
  */
 export async function resolveFiles(
   api: Required<SubmissionsApi>,
+  files: FormFileStorage | undefined,
   secret: string,
   entryId: string,
   inputs: Array<FormInputData>,
@@ -282,6 +314,11 @@ export async function resolveFiles(
     const file = stored.find(file => file.id === ticket.id)
     if (!file || file.submissionId || file.input !== ticket.input) {
       errors[name] = {code: 'uploadAgain'}
+      continue
+    }
+    const problem = files?.uploadUrl && (await uploadProblem(files, ticket))
+    if (problem) {
+      errors[name] = problem
       continue
     }
     const ref: FormFileRef = {

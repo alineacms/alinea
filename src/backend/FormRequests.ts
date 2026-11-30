@@ -206,6 +206,13 @@ export async function handleFormRequest(
         (await submissionOf(store, entryId, file.submissionId))
       if (!submission || !allows(access, submission.locale)) refuse()
     }
+    // Files in a bucket are downloaded from it, a function on a host such
+    // as Vercel can not answer with large files
+    if (!file.content && forms.files?.downloadUrl)
+      return Response.json(
+        {url: await forms.files.downloadUrl(fileKey(file), file.name)},
+        {headers: {'cache-control': 'private, no-store'}}
+      )
     const content = file.content ?? (await forms.files?.read(fileKey(file)))
     if (!content) throw new HttpError(ErrorCode.NotFound, 'File not found')
     return new Response(new Uint8Array(content), {

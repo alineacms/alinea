@@ -2,9 +2,16 @@ import {expect, spyOn, test} from 'bun:test'
 import {type FormsClient, formsOf, uploadFile} from './Forms.js'
 
 const file = new Blob(['%PDF-1.4'], {type: 'application/pdf'})
-const ticket = {url: 'https://example.com/api?token=x', method: 'PUT'} as const
+const ticket = {
+  url: 'https://example.com/api?action=formUpload&token=x',
+  method: 'PUT'
+} as const
 
-async function answer(response: Response | Error, locale?: string) {
+async function answer(
+  response: Response | Error,
+  locale?: string,
+  to: {url: string; method: 'PUT'} = ticket
+) {
   const respond = async () => {
     if (response instanceof Error) throw response
     return response
@@ -14,7 +21,7 @@ async function answer(response: Response | Error, locale?: string) {
   )
   const error = spyOn(console, 'error').mockImplementation(() => {})
   try {
-    const message = await uploadFile(ticket, file, locale)
+    const message = await uploadFile(to, file, locale)
     return {message, logged: error.mock.calls.length}
   } finally {
     fetch.mockRestore()
@@ -37,6 +44,18 @@ test('an upload the handler refused shows its reason', async () => {
   expect(await answer(refused)).toEqual({
     message: 'Upload het bestand opnieuw',
     logged: 0
+  })
+})
+
+test('the error of a bucket is not shown to visitors', async () => {
+  const bucket = {
+    url: 'https://bucket.example.com/a?X-Amz-Signature=x',
+    method: 'PUT'
+  } as const
+  const refused = Response.json({error: 'PreconditionFailed'}, {status: 412})
+  expect(await answer(refused, undefined, bucket)).toEqual({
+    message: 'The file could not be uploaded',
+    logged: 1
   })
 })
 

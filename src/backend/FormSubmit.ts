@@ -180,6 +180,7 @@ export async function submitForm(
   if (full) return {ok: false, message: text(full)}
   const files = await resolveFiles(
     store,
+    forms.files,
     secret,
     request.entryId,
     fileInputs(inputs),
