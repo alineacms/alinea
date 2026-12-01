@@ -142,7 +142,13 @@ export class EntryStore
       fromSha: tree.sha,
       changes: archived
         ? [
-            {op: 'delete', path: entry.filePath, sha: entry.fileHash},
+            // The dashboard sends a row it built again, with a hash of its
+            // own rather than the sha of the file
+            {
+              op: 'delete',
+              path: entry.filePath,
+              sha: tree.getLeaf(entry.filePath).sha
+            },
             {
               op: 'add',
               path: fileVersions(entry.filePath)[0],

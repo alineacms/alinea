@@ -472,6 +472,16 @@ test('previews leave out archived entries unless viewing one', async () => {
       'Published',
       'Unpublished'
     ])
+    // The dashboard sends a row it built again, its hash is not the file's
+    const {rowHash: _rowHash, fileHash: _fileHash, ...rest} = archived
+    const rebuilt = await createEntryRow<Entry>(config, rest, 'archived')
+    expect(rebuilt.fileHash).not.toBe(archived.fileHash)
+    expect(await titles(rebuilt)).toEqual([
+      'Archived',
+      'Draft',
+      'Published',
+      'Unpublished'
+    ])
   } finally {
     await store.close()
   }
