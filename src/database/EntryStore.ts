@@ -147,7 +147,7 @@ export class EntryStore
             {
               op: 'delete',
               path: entry.filePath,
-              sha: tree.getLeaf(entry.filePath).sha
+              sha: tree.get(entry.filePath)?.sha ?? entry.fileHash
             },
             {
               op: 'add',
