@@ -2,7 +2,7 @@ import {JsonLoader} from '#/backend/loader/JsonLoader.js'
 import {Config} from '#/core/Config.js'
 import {dataWithoutAliases} from '#/core/db/EntryAliases.js'
 import type {EntryReference} from '#/core/db/EntryReference.js'
-import {Entry, EntryStatus} from '#/core/Entry.js'
+import {Entry, EntryStatus, entryStatuses} from '#/core/Entry.js'
 import type {Order} from '#/core/Graph.js'
 import {createRecord, parseRecord} from '#/core/EntryRecord.js'
 import {Field} from '#/core/Field.js'
@@ -25,7 +25,7 @@ import {
 } from '#/core/Validation.js'
 import {PathField} from '#/field/path/PathField.js'
 import {encodePreviewPayload} from '#/preview/PreviewPayload.js'
-import {parents, translations} from '#/query.js'
+import {parents} from '#/query.js'
 import {Atom, atom, Getter} from 'jotai'
 import {unwrap} from 'jotai/utils'
 import {clientAtom, configAtom, graphAtom, localAtom} from './core.js'
@@ -93,8 +93,7 @@ const selection = {
       status: Entry.status,
       main: Entry.main
     }
-  }),
-  entries: translations({select: Entry, includeSelf: true})
+  })
 }
 
 export type SelectedVersion =
@@ -180,6 +179,10 @@ export class EntryLocaleAtoms {
     return new Map(
       data.entries
         .filter(entry => entry.locale === selectedLocale)
+        .sort(
+          (a, b) =>
+            entryStatuses.indexOf(a.status) - entryStatuses.indexOf(b.status)
+        )
         .map(entry => [entry.status, entry] as const)
     )
   })
@@ -194,7 +197,10 @@ export class EntryLocaleAtoms {
     const sourceLocale = translated
       ? this.requestedLocale
       : get(this.translationSourceLocale)
-    const entry = data.entries.find(entry => entry.locale === sourceLocale)
+    const entry =
+      data.entries.find(
+        entry => entry.locale === sourceLocale && entry.active
+      ) ?? data.entries.find(entry => entry.locale === sourceLocale)
     assert(entry, `No readable entry for "${this.entry.id}"`)
     return entry
   })
@@ -898,6 +904,13 @@ const entryLoader = dispense((permission: Permission) =>
         id: {in: ids},
         status: 'preferDraft'
       })
+      // A relation takes the status of its query, so the versions that are
+      // not active, such as the published one under a draft, are read apart
+      const versions = await graph.find({
+        select: Entry,
+        id: {in: ids},
+        status: 'all'
+      })
       const parentIds = await graph.find({
         select: Entry.parentId,
         parentId: {in: ids},
@@ -909,8 +922,8 @@ const entryLoader = dispense((permission: Permission) =>
       return ids.map(id => {
         const row = byId.get(id)
         if (!row) return [null, new MissingEntryError(id)] as const
-        const visible = row.entries.filter(entry =>
-          policy.check(permission, entry)
+        const visible = versions.filter(
+          entry => entry.id === id && policy.check(permission, entry)
         )
         if (visible.length === 0)
           return [null, new MissingEntryError(id)] as const

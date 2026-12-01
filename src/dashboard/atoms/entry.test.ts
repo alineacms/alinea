@@ -42,9 +42,10 @@ test('entry atoms only reload for matching index event ids', async () => {
   await store.get(parentAtom)
   await Promise.resolve()
 
-  expect(resolve).toHaveBeenCalledTimes(2)
+  expect(resolve).toHaveBeenCalledTimes(3)
   expect(resolve.mock.calls[0][0]).toMatchObject({id: {in: [parent._id]}})
-  expect(resolve.mock.calls[1][0]).toMatchObject({
+  expect(resolve.mock.calls[1][0]).toMatchObject({id: {in: [parent._id]}})
+  expect(resolve.mock.calls[2][0]).toMatchObject({
     parentId: {in: [parent._id]}
   })
 
@@ -719,6 +720,19 @@ test('invalid fields are reported but do not block publishing', async () => {
     select: Article.summary
   })
   expect(published).toBe('')
+})
+
+test('a draft lists the published version under it', async () => {
+  const {parent, store} = await createDashboardAtomFixture()
+  await store.get(userPolicyReadyAtom)
+  const entry = await store.get(entryAtoms(parent._id))
+  const locale = entry.locales(null)
+  expect(store.get(locale.availableStatuses)).toEqual(['draft', 'published'])
+  const editing = await store.get(locale.selectedEntry)
+  expect(editing.title).toBe('Parent draft')
+  store.set(locale.selectedVersion, {type: 'status', status: 'published'})
+  const published = await store.get(locale.selectedEntry)
+  expect(published.title).toBe('Parent')
 })
 
 test('history leaves out the current content, not the latest revision', async () => {
