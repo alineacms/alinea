@@ -34,6 +34,7 @@ import {
   entrySidebarTabAtom
 } from '#/dashboard/atoms/dashboard.js'
 import type {EntryAtoms, EntryLocaleAtoms} from '#/dashboard/atoms/entry.js'
+import {policyAtom} from '#/dashboard/atoms/user.js'
 import {hasAuditMetadata, type Metadata} from '#/field/metadata.js'
 import {styler} from '@alinea/styler'
 import {
@@ -294,7 +295,7 @@ function EntrySidebarStatusItem({
   const typeName = useAtomValueRaw(entry.type)
   const type = useAtomValueRaw(typeAtoms(typeName)).type
   const versions = useAtomValueRaw(localeData.versions)
-  const currentlyEditing = useAtomValueRaw(localeData.currentlyEditing)
+  const policy = useAtomValueRaw(policyAtom)
   const [selectedVersion, setSelectedVersion] = useAtom(
     localeData.selectedVersion
   )
@@ -302,7 +303,8 @@ function EntrySidebarStatusItem({
     version => version.active
   )
   assert(activeVersion, `Entry "${entry.id}" has no active version`)
-  const isEditing = activeVersion.status === status && Boolean(currentlyEditing)
+  const isEditing =
+    activeVersion.status === status && policy.canUpdate(activeVersion)
   const selected =
     (selectedVersion === null && activeVersion.status === status) ||
     (selectedVersion?.type === 'status' && selectedVersion.status === status)

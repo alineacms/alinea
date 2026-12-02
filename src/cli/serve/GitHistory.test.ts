@@ -48,6 +48,34 @@ test('GitHistory preserves unicode paths from git history', async () => {
   ).toEqual({_id: 'entry', _type: 'Page', _index: 'a', title: 'Second'})
 })
 
+test('GitHistory reads paths from a config below the repository root', async () => {
+  const repoDir = mkdtempSync(join(tmpdir(), 'alinea-git-history-'))
+  tempDirs.push(repoDir)
+  git(repoDir, 'init')
+  git(repoDir, 'config', 'user.email', 'test@example.com')
+  git(repoDir, 'config', 'user.name', 'Test User')
+  const rootDir = join(repoDir, 'apps', 'site')
+  mkdirSync(join(rootDir, 'content'), {recursive: true})
+  const page = (id: string, title: string) =>
+    JSON.stringify({_id: id, _type: 'Page', _index: 'a', title})
+  writeFileSync(join(rootDir, 'content', 'other.json'), page('other', 'Other'))
+  git(repoDir, 'add', '.')
+  git(repoDir, 'commit', '-m', 'Add other')
+  // Alike enough for git to take it as a copy of the other page
+  writeFileSync(join(rootDir, 'content', 'page.json'), page('page', 'Page'))
+  git(repoDir, 'add', '.')
+  git(repoDir, 'commit', '-m', 'Add page')
+
+  const history = new GitHistory({} as Config, rootDir)
+  const revisions = await history.revisions('content/page.json')
+  expect(revisions.map(revision => revision.file)).toEqual([
+    'content/page.json'
+  ])
+  expect(
+    await history.revisionData(revisions[0].file, revisions[0].ref)
+  ).toEqual({_id: 'page', _type: 'Page', _index: 'a', title: 'Page'})
+})
+
 test('GitHistory leaves out the commit that deleted a version', async () => {
   const rootDir = mkdtempSync(join(tmpdir(), 'alinea-git-history-'))
   tempDirs.push(rootDir)

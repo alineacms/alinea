@@ -42,9 +42,10 @@ test('entry atoms only reload for matching index event ids', async () => {
   await store.get(parentAtom)
   await Promise.resolve()
 
-  expect(resolve).toHaveBeenCalledTimes(2)
+  expect(resolve).toHaveBeenCalledTimes(3)
   expect(resolve.mock.calls[0][0]).toMatchObject({id: {in: [parent._id]}})
-  expect(resolve.mock.calls[1][0]).toMatchObject({
+  expect(resolve.mock.calls[1][0]).toMatchObject({id: {in: [parent._id]}})
+  expect(resolve.mock.calls[2][0]).toMatchObject({
     parentId: {in: [parent._id]}
   })
 
@@ -58,11 +59,9 @@ test('changes kept over a reload apply to what is saved now', async () => {
   await store.get(userPolicyReadyAtom)
   const entry = await store.get(entryAtoms(parent._id))
   const locale = entry.locales(null)
-  const saved = store.get((await store.get(locale.selectedNode)).value) as {
-    path: string
-  }
+  const saved = await store.get(locale.selectedEntry)
   // The title was edited when the path was another, saved since
-  const checkpoint = {...saved, path: 'before'}
+  const checkpoint = {...saved.data, path: 'before'}
   store.set(keptEditsAtom, {
     entryId: parent._id,
     locale: null,
@@ -75,14 +74,25 @@ test('changes kept over a reload apply to what is saved now', async () => {
     path: saved.path
   })
   expect(store.get(node.isDirty)).toBe(true)
-
-  // Changes of another entry are not applied
-  store.set(keptEditsAtom, {...store.get(keptEditsAtom)!, entryId: 'other'})
-  const other = await store.get(locale.selectedNode)
-  expect(store.get(other.isDirty)).toBe(false)
 })
 
-test('currently editing nodes preserve arbitrary JSON values', async () => {
+test('changes kept over a reload of another entry are not applied', async () => {
+  const {parent, store} = await createDashboardAtomFixture()
+  await store.get(userPolicyReadyAtom)
+  const entry = await store.get(entryAtoms(parent._id))
+  const locale = entry.locales(null)
+  const saved = await store.get(locale.selectedEntry)
+  store.set(keptEditsAtom, {
+    entryId: 'other',
+    locale: null,
+    checkpoint: saved.data,
+    edited: {...saved.data, title: 'Kept title'}
+  })
+  const node = await store.get(locale.selectedNode)
+  expect(store.get(node.isDirty)).toBe(false)
+})
+
+test('edit nodes preserve arbitrary JSON values', async () => {
   const Page = Config.document('Page', {
     fields: {
       title: Field.text('Title'),
@@ -143,31 +153,20 @@ test('currently editing nodes preserve arbitrary JSON values', async () => {
   expect(second).toBe(first)
   expect(value.payload).toEqual(payload)
 
-  store.set(entry.locales(null).currentlyEditing, first)
-  store.set(entryDataAtom, {
-    ...entryData,
-    entries: [{...selectedEntry, data: {...selectedEntry.data}}]
-  })
-  const retained = await store.get(selectedNode)
-  expect(retained).toBe(first)
-
-  const nextPayload = {updated: true}
-  store.set(entry.locales(null).currentlyEditing, undefined)
   store.set(entryDataAtom, {
     ...entryData,
     entries: [
       {
         ...selectedEntry,
-        data: {...selectedEntry.data, payload: nextPayload},
+        data: {...selectedEntry.data, payload: {updated: true}},
         fileHash: 'updated',
         rowHash: 'updated'
       }
     ]
   })
-  const updated = await store.get(selectedNode)
-  const updatedValue = store.get(updated.value) as Record<string, unknown>
-  expect(updated).not.toBe(first)
-  expect(updatedValue.payload).toEqual(nextPayload)
+  // The edits are kept over a reload of the entry, saving rebases them
+  const retained = await store.get(selectedNode)
+  expect(retained).toBe(first)
 })
 
 test('untranslated entries can start with empty fields instead of copied content', async () => {
@@ -635,7 +634,6 @@ test('publishing reconciles transaction-generated media aliases immediately', as
   const entry = await store.get(entryAtoms(created._id))
   const locale = entry.locales(null)
   const node = await store.get(locale.selectedNode)
-  store.set(locale.currentlyEditing, node)
   store.set(node.field('path'), 'updated')
 
   const mutate = db.mutate.bind(db)
@@ -704,7 +702,6 @@ test('invalid fields are reported but do not block publishing', async () => {
   const entry = await store.get(entryAtoms(created._id))
   const locale = entry.locales(null)
   const node = await store.get(locale.selectedNode)
-  store.set(locale.currentlyEditing, node)
   expect(store.get(locale.errors(node))).toEqual([])
 
   store.set(node.field('summary'), '')
@@ -768,7 +765,6 @@ test('a node being edited follows changes saved from elsewhere', async () => {
   await store.get(userPolicyReadyAtom)
   const locale = entry.locales(null)
   const node = await store.get(locale.selectedNode)
-  store.set(locale.currentlyEditing, node)
   // An edit of the editor, then a save of another field from elsewhere
   store.set(node.field('title'), 'Edited')
   store.set(entryDataAtom, {
@@ -778,6 +774,50 @@ test('a node being edited follows changes saved from elsewhere', async () => {
   await store.set(locale.refreshEditing)
   expect(await store.get(locale.selectedNode)).toBe(node)
   expect(store.get(node.value)).toMatchObject({title: 'Edited', tag: 'new'})
+})
+
+test('a draft lists the published version under it', async () => {
+  const {parent, store} = await createDashboardAtomFixture()
+  await store.get(userPolicyReadyAtom)
+  const entry = await store.get(entryAtoms(parent._id))
+  const locale = entry.locales(null)
+  expect(store.get(locale.availableStatuses)).toEqual(['draft', 'published'])
+  const editing = await store.get(locale.selectedEntry)
+  expect(editing.title).toBe('Parent draft')
+  store.set(locale.selectedVersion, {type: 'status', status: 'published'})
+  const published = await store.get(locale.selectedEntry)
+  expect(published.title).toBe('Parent')
+})
+
+test('edits are kept while another version is shown', async () => {
+  const {parent, store} = await createDashboardAtomFixture()
+  await store.get(userPolicyReadyAtom)
+  const entry = await store.get(entryAtoms(parent._id))
+  const locale = entry.locales(null)
+  const draft = await store.get(locale.selectedNode)
+  store.set(draft.field('title'), 'Edited draft')
+  store.set(locale.selectedVersion, {type: 'status', status: 'published'})
+  const published = await store.get(locale.selectedNode)
+  expect(published.readOnly).toBe(true)
+  expect(store.get(published.value)).toMatchObject({title: 'Parent'})
+  expect(await store.get(locale.editNode)).toBe(draft)
+  store.set(locale.selectedVersion, {type: 'status', status: 'draft'})
+  const edited = await store.get(locale.selectedNode)
+  expect(edited).toBe(draft)
+  expect(store.get(edited.value)).toMatchObject({title: 'Edited draft'})
+})
+
+test('removing the draft shows the published version in the editor', async () => {
+  const {parent, store} = await createDashboardAtomFixture()
+  await store.get(userPolicyReadyAtom)
+  const entry = await store.get(entryAtoms(parent._id))
+  const locale = entry.locales(null)
+  const draft = await store.get(locale.selectedNode)
+  store.set(locale.selectedVersion, {type: 'status', status: 'published'})
+  await store.get(locale.selectedNode)
+  await store.set(locale.discardDraft)
+  expect(store.get(draft.value)).toMatchObject({title: 'Parent'})
+  expect(store.get(draft.isDirty)).toBe(false)
 })
 
 test('history leaves out the current content, not the latest revision', async () => {

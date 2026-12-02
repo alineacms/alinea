@@ -267,7 +267,7 @@ export function createHandler({
         })
         if (versions.length === 0)
           throw new HttpError(ErrorCode.NotFound, 'Entry not found')
-        const policy = await user.policy
+        const policy = await user.policy()
         const allowed = versions.filter(version =>
           policy.check(permission, version)
         )
@@ -458,10 +458,14 @@ export function createHandler({
         const claims = userCtx.user
         return {
           claims,
-          policy: PLazy.from(async () => {
+          /**
+           * The policy of the user, granted from the local content as it is
+           * now: roles can grant permissions per entry they find in it
+           */
+          async policy() {
             const roles = claims.roles
             return !roles ? Policy.ALLOW_NONE : local.createPolicy(roles)
-          })
+          }
         }
       }
 
@@ -476,7 +480,7 @@ export function createHandler({
       if (action === HandleAction.User) {
         const user = expectUser()
         expectJson()
-        const policy = await user.policy
+        const policy = await user.policy()
         policy.assert(Permission.ManageMembers)
         const operation = params.get('operation')
         if (request.method === 'GET' && operation === 'list') {
@@ -577,7 +581,6 @@ export function createHandler({
           if (forwarded) return forwarded
         }
         expectJson()
-        const policy = await user.policy
         let mutations = (await body) as ReadonlyArray<Mutation>
         const formsBefore = await removedForms(mutations)
         await sync(cnx, 'commit')
@@ -591,6 +594,9 @@ export function createHandler({
           : []
         const attempt = async (retry = 0): Promise<string> => {
           if (retry > 0) await sync(cnx, 'commit retry')
+          // Granted from the content the commit is made on, which can hold
+          // entries this server had not synced before, such as a new draft
+          const policy = await user.policy()
           const request = {
             ...(await local.request(mutations, policy)),
             user: user.claims
@@ -657,7 +663,7 @@ export function createHandler({
         }
         if (entries.length === 0)
           throw new HttpError(ErrorCode.NotFound, 'Entry not found')
-        const policy = await user.policy
+        const policy = await user.policy()
         for (const entry of entries) policy.assert(Permission.Read, entry)
         const result = revisionId ? record : await cnx.revisions(file)
         return Response.json(result ?? null)
@@ -733,7 +739,7 @@ export function createHandler({
       // Media
       if (action === HandleAction.Upload) {
         const user = expectUser()
-        const policy = await user.policy
+        const policy = await user.policy()
         policy.assert(Permission.Upload)
         const entryId = url.searchParams.get('entryId')
         if (!entryId) {

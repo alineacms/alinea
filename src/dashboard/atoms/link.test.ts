@@ -45,11 +45,14 @@ test('batches link entry reads started in the same turn', async () => {
   expect(store.get(childEntry)).toEqual({state: 'loading'})
   await Promise.all(changed)
 
-  expect(resolve).toHaveBeenCalledTimes(2)
+  expect(resolve).toHaveBeenCalledTimes(3)
   expect(resolve.mock.calls[0][0]).toMatchObject({
     id: {in: [parent._id, child._id]}
   })
   expect(resolve.mock.calls[1][0]).toMatchObject({
+    id: {in: [parent._id, child._id]}
+  })
+  expect(resolve.mock.calls[2][0]).toMatchObject({
     parentId: {in: [parent._id, child._id]}
   })
   expect(store.get(parentEntry)).toMatchObject({

@@ -10,14 +10,34 @@
 
 ### Fixes
 
-- The dashboard checks the session again when the handler refuses a request,
-  instead of stopping with "atom not writable", and then shows why it was
-  refused.
 - When a page answers instead of the handler, eg. the password prompt of basic
   auth in front of a staging site, the error names the url and the status
   instead of holding the html of that page.
 - The settings of a link to an entry have Edit entry, which opens the entry
   in the dashboard, instead of opening it in another tab.
+
+## [2.0.4] - 2026-12-02
+
+### New
+
+- The history of an entry with a draft lists the published version under it,
+  which opens read-only next to the draft.
+
+### Fixes
+
+- Edits to a draft are kept while the published version or a revision is
+  shown, and leaving the entry still asks to save or discard them.
+- Restoring a revision, removing a draft or replacing a file keeps unsaved
+  edits on top of the new content instead of showing outdated content.
+- Publishing a draft that another server instance just created no longer
+  fails with "Permission denied" for roles that grant permissions per entry:
+  the permissions of a commit are taken from the content it is made on.
+- Previewing an archived entry no longer fails with "SHA mismatch".
+- Local history works when the config is in a folder below the root of the
+  repository.
+- The dashboard checks the session again when the handler refuses a request,
+  instead of stopping with "atom not writable", and then shows why it was
+  refused.
 
 ## [2.0.3] - 2026-11-27
 

@@ -2,7 +2,7 @@ import {JsonLoader} from '#/backend/loader/JsonLoader.js'
 import {Config} from '#/core/Config.js'
 import {dataWithoutAliases} from '#/core/db/EntryAliases.js'
 import type {EntryReference} from '#/core/db/EntryReference.js'
-import {Entry, EntryStatus} from '#/core/Entry.js'
+import {Entry, EntryStatus, entryStatuses} from '#/core/Entry.js'
 import type {Order} from '#/core/Graph.js'
 import {createRecord, parseRecord} from '#/core/EntryRecord.js'
 import {Field} from '#/core/Field.js'
@@ -25,7 +25,7 @@ import {
 } from '#/core/Validation.js'
 import {PathField} from '#/field/path/PathField.js'
 import {encodePreviewPayload} from '#/preview/PreviewPayload.js'
-import {parents, translations} from '#/query.js'
+import {parents} from '#/query.js'
 import {Atom, atom, Getter} from 'jotai'
 import {unwrap} from 'jotai/utils'
 import {clientAtom, configAtom, graphAtom, localAtom} from './core.js'
@@ -93,8 +93,7 @@ const selection = {
       status: Entry.status,
       main: Entry.main
     }
-  }),
-  entries: translations({select: Entry, includeSelf: true})
+  })
 }
 
 export type SelectedVersion =
@@ -118,13 +117,28 @@ function prepareData(get: Getter, node: ReactiveNode<object>, type: Type) {
   return {checkpoint: current, data: withPath(type, current)}
 }
 
+/** The node holding the edits of an entry, kept in one store */
+interface KeptNode {
+  started?: number
+  node?: ReactiveNode<object>
+  /** Changes kept over a reload are taken once, by the first node */
+  tookKeptEdits?: boolean
+}
+
 export class EntryLocaleAtoms {
   constructor(
     public readonly entry: EntryAtoms,
     public readonly requestedLocale: string | null
   ) {}
 
-  currentlyEditing = atom<ReactiveNode<object>>()
+  /** Counts the times the edits started over from what is saved */
+  #editsStarted = atom(0)
+  // Made once in each store, the edit node keeps it there: a reload of the
+  // entry does not depend on it, so it does not replace the node
+  #editsKept = atom((): KeptNode => ({}))
+  #startEditsOver = atom(null, (_get, set) => {
+    set(this.#editsStarted, started => started + 1)
+  })
   untranslated = atom(get => {
     const data = get(this.entry.data)
     return !data.entries.some(entry => entry.locale === this.requestedLocale)
@@ -134,7 +148,7 @@ export class EntryLocaleAtoms {
     get => get(this.#copyTranslationSource),
     (_get, set, next: boolean) => {
       set(this.#copyTranslationSource, next)
-      set(this.currentlyEditing, undefined)
+      set(this.#startEditsOver)
     }
   )
   #selectedTranslationSourceLocale = atom<string>()
@@ -151,7 +165,7 @@ export class EntryLocaleAtoms {
     },
     (get, set, next: string) => {
       set(this.#selectedTranslationSourceLocale, next)
-      set(this.currentlyEditing, undefined)
+      set(this.#startEditsOver)
     }
   )
   parentNeedsTranslation = atom(async get => {
@@ -180,6 +194,10 @@ export class EntryLocaleAtoms {
     return new Map(
       data.entries
         .filter(entry => entry.locale === selectedLocale)
+        .sort(
+          (a, b) =>
+            entryStatuses.indexOf(a.status) - entryStatuses.indexOf(b.status)
+        )
         .map(entry => [entry.status, entry] as const)
     )
   })
@@ -194,7 +212,10 @@ export class EntryLocaleAtoms {
     const sourceLocale = translated
       ? this.requestedLocale
       : get(this.translationSourceLocale)
-    const entry = data.entries.find(entry => entry.locale === sourceLocale)
+    const entry =
+      data.entries.find(
+        entry => entry.locale === sourceLocale && entry.active
+      ) ?? data.entries.find(entry => entry.locale === sourceLocale)
     assert(entry, `No readable entry for "${this.entry.id}"`)
     return entry
   })
@@ -246,21 +267,44 @@ export class EntryLocaleAtoms {
   })
   historyState = atomWithPending(this.historyReady)
 
+  /**
+   * The node of the active version, which holds the edits. It is made once and
+   * kept while another version is shown and over reloads of the entry, saving
+   * rebases it, until the edits start over.
+   */
+  editNode = atom(async get => {
+    const started = get(this.#editsStarted)
+    const kept = get(this.#editsKept)
+    if (kept.node && kept.started === started) return kept.node
+    const entry = get(this.preferredEntry)
+    const isUntranslated = get(this.untranslated)
+    const policy = get(policyAtom)
+    const readOnly =
+      !isUntranslated && (!entry.active || !policy.canUpdate(entry))
+    const node = await this.#node(get, entry, readOnly, !kept.tookKeptEdits)
+    if (kept.node && kept.started === started) return kept.node
+    if (!node.readOnly)
+      Object.assign(kept, {started, node, tookKeptEdits: true})
+    return node
+  })
+  /** The node of the version that is shown */
   selectedNode = atom(async get => {
     const version = get(this.selectedVersion)
     const entry = await get(this.selectedEntry)
+    if (!version || (version.type === 'status' && entry.active))
+      return get(this.editNode)
+    return this.#node(get, entry, true, false)
+  })
+  async #node(
+    get: Getter,
+    entry: Entry,
+    readOnly: boolean,
+    takeKeptEdits: boolean
+  ) {
     const isUntranslated = get(this.untranslated)
-    if (!version || (version.type === 'status' && entry.active)) {
-      const editing = get(this.currentlyEditing)
-      if (editing) return editing
-    }
     const config = get(configAtom)
     const type = config.schema[entry.type]
     assert(type, `Type "${entry.type}" not found in config`)
-    const policy = get(policyAtom)
-    const readOnly =
-      version?.type === 'history' ||
-      (!isUntranslated && (!entry.active || !policy.canUpdate(entry)))
     // Starting a translation from scratch still keeps the shared fields, as
     // saving it writes them to every language
     let data =
@@ -305,7 +349,7 @@ export class EntryLocaleAtoms {
       {fieldI18n: Config.fieldI18n(config, entry.workspace, entry.root)}
     )
     // Changes kept over a reload for an update apply to what is saved now
-    const kept = get(keptEditsAtom)
+    const kept = takeKeptEdits ? get(keptEditsAtom) : undefined
     const edited =
       kept &&
       kept.entryId === this.entry.id &&
@@ -313,18 +357,17 @@ export class EntryLocaleAtoms {
         ? (rebasedEdits(kept.checkpoint, kept.edited, value) as object)
         : undefined
     return new ReactiveNode<object>(value, readOnly, edited)
-  })
+  }
   /**
-   * Brings the node being edited up to date with this language as it is
-   * saved now, eg. after saving another language wrote its shared fields
-   * into this one. Edits made since keep their changes.
+   * Brings the edits up to date with this language as it is saved now, eg.
+   * after saving another language wrote its shared fields into this one.
+   * Edits made since keep their changes.
    */
   refreshEditing = atom(null, async (get, set) => {
-    const editing = get(this.currentlyEditing)
-    if (!editing || editing.readOnly || get(this.untranslated)) return
-    const version = get(this.selectedVersion)
-    const entry = await get(this.selectedEntry)
-    if (version || !entry.active) return
+    const editNode = await get(this.editNode)
+    if (editNode.readOnly || get(this.untranslated)) return
+    const entry = get(this.preferredEntry)
+    if (!entry.active) return
     const config = get(configAtom)
     const type = config.schema[entry.type]
     if (!type) return
@@ -333,9 +376,9 @@ export class EntryLocaleAtoms {
       {...Type.initialValue(type), ...entry.data},
       {fieldI18n: Config.fieldI18n(config, entry.workspace, entry.root)}
     )
-    const checkpoint = get(editing.checkpoint)
+    const checkpoint = get(editNode.checkpoint)
     if (JSON.stringify(checkpoint) === JSON.stringify(saved)) return
-    set(editing.rebase, {checkpoint, saved})
+    set(editNode.rebase, {checkpoint, saved})
   })
   richTextImages = atom(async get => {
     const entry = await get(this.selectedEntry)
@@ -439,13 +482,14 @@ export class EntryLocaleAtoms {
     }
   })
   previewUrlState = atomWithPending(this.previewUrlReady)
+  #shownNode = unwrap(this.selectedNode, previous => previous)
   previewPayloadSignal = atom(get => {
     const version = get(this.selectedVersion)
-    const editing = get(this.currentlyEditing)
+    const node = get(this.#shownNode)
     // The payload carries the content sha, so a sync or save that moves it
     // must resend the payload or the preview cookie keeps a stale hash.
     const sha = get(shaAtom)
-    return [version, editing ? get(editing.value) : undefined, sha]
+    return [version, node ? get(node.value) : undefined, sha]
   })
   updatePreviewPayload = atom(null, async get => {
     const node = await get(this.selectedNode)
@@ -513,6 +557,35 @@ export class EntryLocaleAtoms {
     atom(get => get(this.errors(node)).length > 0)
   )
 
+  /**
+   * Content saved apart from the edits, such as a restored revision, a removed
+   * draft or a replaced file, becomes what the edits are made on. Changes that
+   * are not saved yet stay on top of it.
+   */
+  #savedApart = atom(
+    null,
+    async (
+      get,
+      set,
+      from: ReactiveNode<object> | undefined,
+      saved?: object
+    ) => {
+      const editNode = await get(this.editNode)
+      if (from === editNode) return
+      const content =
+        saved ??
+        (await get(graphAtom).first({
+          select: Entry.data,
+          id: this.entry.id,
+          locale: this.requestedLocale,
+          status: 'preferDraft'
+        }))
+      if (!content) return
+      const checkpoint = get(editNode.checkpoint)
+      set(editNode.rebase, {checkpoint, saved: content})
+    }
+  )
+
   saveDraft = atom(null, async (get, set, node: ReactiveNode<object>) => {
     const dataState = get(this.entry.data)
     const {id, type} = dataState
@@ -538,6 +611,7 @@ export class EntryLocaleAtoms {
       select: Entry.data
     })
     set(node.rebase, {checkpoint, saved})
+    await set(this.#savedApart, node, saved)
   })
 
   publishEdits = atom(null, async (get, set, node: ReactiveNode<object>) => {
@@ -565,6 +639,7 @@ export class EntryLocaleAtoms {
       select: Entry.data
     })
     set(node.rebase, {checkpoint, saved})
+    await set(this.#savedApart, node, saved)
   })
 
   saveTranslation = atom(null, async (get, set, node: ReactiveNode<object>) => {
@@ -607,6 +682,7 @@ export class EntryLocaleAtoms {
       select: Entry.data
     })
     set(node.rebase, {checkpoint, saved})
+    await set(this.#savedApart, node, saved)
   })
 
   #activeEntry(get: Getter) {
@@ -627,7 +703,7 @@ export class EntryLocaleAtoms {
       status: 'draft'
     })
   })
-  discardDraft = atom(null, async get => {
+  discardDraft = atom(null, async (get, set) => {
     const entry = this.#activeEntry(get)
     get(policyAtom).assert(Permission.Update, entry)
     await get(graphAtom).discard({
@@ -635,6 +711,7 @@ export class EntryLocaleAtoms {
       locale: this.requestedLocale,
       status: 'draft'
     })
+    await set(this.#savedApart, undefined)
   })
   unpublish = atom(null, async get => {
     const entry = this.#activeEntry(get)
@@ -676,7 +753,7 @@ export class EntryLocaleAtoms {
       },
       replaceId: this.entry.id
     })
-    if (replaced.length > 0) set(this.currentlyEditing, undefined)
+    if (replaced.length > 0) await set(this.#savedApart, undefined)
   })
 }
 
@@ -923,6 +1000,13 @@ const entryLoader = dispense((permission: Permission) =>
         id: {in: ids},
         status: 'preferDraft'
       })
+      // A relation takes the status of its query, so the versions that are
+      // not active, such as the published one under a draft, are read apart
+      const versions = await graph.find({
+        select: Entry,
+        id: {in: ids},
+        status: 'all'
+      })
       const parentIds = await graph.find({
         select: Entry.parentId,
         parentId: {in: ids},
@@ -934,8 +1018,8 @@ const entryLoader = dispense((permission: Permission) =>
       return ids.map(id => {
         const row = byId.get(id)
         if (!row) return [null, new MissingEntryError(id)] as const
-        const visible = row.entries.filter(entry =>
-          policy.check(permission, entry)
+        const visible = versions.filter(
+          entry => entry.id === id && policy.check(permission, entry)
         )
         if (visible.length === 0)
           return [null, new MissingEntryError(id)] as const

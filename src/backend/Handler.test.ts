@@ -1087,6 +1087,66 @@ test('does not commit again when a sync moved past a landed commit', async () =>
   test.equal(titles.toSorted(), ['Landed', 'Other'])
 })
 
+test('grants permissions from the content the commit is made on', async () => {
+  const cms = createCMS({
+    schema: {Page},
+    workspaces: {main},
+    roles: {
+      editor: role('Editor', {
+        async permissions(policy, graph) {
+          policy.set({allow: {create: true, read: true, update: true}})
+          // Publishing is allowed per entry, read from the content
+          const ids = await graph.find({
+            type: Page,
+            select: Entry.id,
+            status: 'all'
+          })
+          for (const id of ids) policy.set({id, allow: {publish: true}})
+        }
+      })
+    }
+  })
+  const remoteDb = new LocalDB(cms.config)
+  const db = new LocalDB(cms.config)
+  // A draft another server made, this one has not synced it yet
+  await remoteDb.create({
+    type: Page,
+    id: 'new-draft',
+    status: 'draft',
+    set: {title: 'New draft'}
+  })
+  const handle = createHandler({
+    cms,
+    db,
+    remote(context) {
+      return composeBackend(remoteDb, {
+        async verify(): Promise<AuthedContext> {
+          return {
+            ...context,
+            token: 'test',
+            user: {roles: ['editor'], sub: 'editor'}
+          }
+        }
+      })
+    }
+  })
+
+  const response = await handle(
+    mutationRequest([
+      {op: 'publish', id: 'new-draft', locale: null, status: 'draft'}
+    ]),
+    requestContext()
+  )
+
+  test.is(response.status, 200)
+  const published = await remoteDb.first({
+    id: 'new-draft',
+    status: 'published',
+    select: Entry.title
+  })
+  test.is(published, 'New draft')
+})
+
 test('serves the history of entries the user can read', async () => {
   const cms = createCMS({
     schema: {Page},
