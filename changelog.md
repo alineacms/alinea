@@ -2,8 +2,25 @@
 
 ## [Unreleased]
 
+## [2.0.4] - 2026-12-02
+
+### New
+
+- The history of an entry with a draft lists the published version under it,
+  which opens read-only next to the draft.
+
 ### Fixes
 
+- Edits to a draft are kept while the published version or a revision is
+  shown, and leaving the entry still asks to save or discard them.
+- Restoring a revision, removing a draft or replacing a file keeps unsaved
+  edits on top of the new content instead of showing outdated content.
+- Publishing a draft that another server instance just created no longer
+  fails with "Permission denied" for roles that grant permissions per entry:
+  the permissions of a commit are taken from the content it is made on.
+- Previewing an archived entry no longer fails with "SHA mismatch".
+- Local history works when the config is in a folder below the root of the
+  repository.
 - The dashboard checks the session again when the handler refuses a request,
   instead of stopping with "atom not writable", and then shows why it was
   refused.
