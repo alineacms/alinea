@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixes
+
+- The handler only takes a JSON body sent as `application/json`. A body that
+  named it in a parameter of another type, which browsers send across sites
+  without asking first, was taken too.
+
 ## [2.0.4] - 2026-12-02
 
 ### New
