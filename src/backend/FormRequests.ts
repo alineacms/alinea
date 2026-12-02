@@ -96,10 +96,12 @@ export function isVisitorUpload(request: Request): boolean {
 }
 
 /** What an editor needs to be allowed for a request about submissions */
-export function editorPermission(method: string): Permission {
-  if (method === 'DELETE') return Permission.Delete
-  if (method === 'POST') return Permission.Update
-  return Permission.Read
+export function editorPermission(request: Request): Permission {
+  if (request.method !== 'POST') return Permission.Read
+  // Deleting is a POST too, so routes only need GET and POST
+  return new URL(request.url).searchParams.has('delete')
+    ? Permission.Delete
+    : Permission.Update
 }
 
 /**
@@ -270,13 +272,13 @@ export async function handleFormRequest(
     const id = param('id')
     // Browsers ask before they send json to another site, a form can not
     expectJson(request)
-    const permission = editorPermission(request.method)
+    const permission = editorPermission(request)
     const access = await authorize(entryId, permission)
     if (access !== 'all') {
       const submission = await submissionOf(store, entryId, id)
       if (submission && !allows(access, submission.locale)) refuse()
     }
-    if (request.method === 'DELETE') {
+    if (request.method === 'POST' && url.searchParams.has('delete')) {
       await removeFiles(forms, await store.deleteSubmission(entryId, id))
       return new Response(null, {status: 204})
     }

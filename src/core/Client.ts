@@ -263,9 +263,10 @@ export class Client implements LocalConnection {
   }
 
   async deleteSubmission(entryId: string, id: string): Promise<void> {
+    // A POST, so the route of the handler needs no DELETE
     await this.#requestJson(
-      {action: HandleAction.Submissions, entryId, id},
-      {method: 'DELETE'}
+      {action: HandleAction.Submissions, entryId, id, delete: 'true'},
+      {method: 'POST', body: '{}'}
     ).then(res => this.#failOnHttpError(res, false))
   }
 

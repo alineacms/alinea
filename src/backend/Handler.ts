@@ -553,10 +553,7 @@ export function createHandler({
           ) {
             // The app does not see the editor, nor which languages they
             // may work with, so they need to be allowed in all of them
-            const access = await authorize(
-              entryId,
-              editorPermission(request.method)
-            )
+            const access = await authorize(entryId, editorPermission(request))
             if (access !== 'all')
               throw new HttpError(ErrorCode.Unauthorized, 'Permission denied')
           }

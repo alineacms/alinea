@@ -357,6 +357,13 @@ function FormSubmissions({entryId, definition, locales}: FormSubmissionsProps) {
     openSheet(sheetId(id))
   }
 
+  // Leaves the url too, so a link to a submission that was just deleted
+  // does not open its sheet again
+  function close() {
+    closeSheet()
+    setRequested(undefined)
+  }
+
   async function exportCsv() {
     setExporting(true)
     setExportFailed(undefined)
@@ -547,7 +554,7 @@ function FormSubmissions({entryId, definition, locales}: FormSubmissionsProps) {
             entryId={entryId}
             submission={current}
             title={rowTitle(definition, current)}
-            onClose={closeSheet}
+            onClose={close}
           />
         </BlockSheet>
       )}

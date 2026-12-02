@@ -670,6 +670,64 @@ test('editors change submissions with json only', async () => {
   expect(response.status).toBe(400)
 })
 
+test('editors delete a submission with a POST', async () => {
+  const cms = createCMS({schema: {Contact}, workspaces: {main}})
+  const db = new LocalDB(cms.config)
+  await db.create({type: Contact, set: {title: 'Contact', inputs: rows}})
+  const entryId = (await db.first({select: Entry.id, type: Contact}))!
+  const store = new SubmissionStore({
+    db: driver['bun:sqlite'](new BunSqlite(':memory:'))
+  })
+  const handle = createHandler({
+    cms,
+    db,
+    remote(context) {
+      return composeBackend(db, store, {
+        async verify(): Promise<AuthedContext> {
+          return {...context, token: 'test', user: {roles: ['admin'], sub: 'a'}}
+        }
+      })
+    }
+  })
+  for (const name of ['Ann', 'Bo'])
+    await store.storeSubmission({
+      id: name,
+      entryId,
+      locale: null,
+      field: 'inputs',
+      values: {name},
+      definition: [],
+      createdAt: 0,
+      status: 'new',
+      notified: null,
+      page: null,
+      search: name,
+      choices: '',
+      visitor: null,
+      expiresAt: null
+    })
+  const change = (id: string, query: string, body: object) =>
+    handle(
+      new Request(
+        `http://localhost/api?action=submissions&entryId=${entryId}&id=${id}${query}`,
+        {
+          method: 'POST',
+          headers: {'content-type': 'application/json'},
+          body: JSON.stringify(body)
+        }
+      ),
+      context
+    )
+  // Routes only export GET and POST, deleting is a POST too
+  expect((await change('Ann', '&delete', {})).status).toBe(204)
+  expect((await change('Bo', '', {status: 'read'})).status).toBe(204)
+  const left = (await store.listSubmissions(entryId, {status: 'all'}))
+    .submissions
+  expect(left.map(submission => [submission.id, submission.status])).toEqual([
+    ['Bo', 'read']
+  ])
+})
+
 test('submissions are listed by the language they were sent in', async () => {
   const {entryId, store, submit} = await setup()
   await submit({name: 'Ann', email: 'ann@example.com'})
