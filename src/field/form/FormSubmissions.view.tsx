@@ -1,4 +1,5 @@
 import {
+  Alert,
   Badge,
   Button,
   DataList,
@@ -185,10 +186,17 @@ const submissionsAtom = dispense((entryId: string) =>
           get(pageAtom(JSON.stringify({entryId, query, page, changes})))
         )
       )
-      return {
-        submissions: pages.flatMap(page => page.submissions),
-        total: pages.at(-1)?.total ?? 0
-      }
+      // Answers sent while paging move the rest down a place, a submission
+      // can show up on two pages
+      const seen = new Set<string>()
+      const submissions = pages
+        .flatMap(page => page.submissions)
+        .filter(submission => {
+          if (seen.has(submission.id)) return false
+          seen.add(submission.id)
+          return true
+        })
+      return {submissions, total: pages.at(-1)?.total ?? 0}
     })
   )
 )
@@ -298,18 +306,28 @@ function FormSubmissions({entryId, definition, locales}: FormSubmissionsProps) {
   const closeSheet = useCloseBlockSheet()
   const requested = useOptionalDashboardContext()?.page.submission
   const setRequested = useSetAtom(openSubmissionAtom)
-  const [, linked] = useAtomValueRawSync(
+  const [linkPending, linked] = useAtomValueRawSync(
     requested ? linkedAtom(entryId, requested) : notLinked
   )
-  // The url follows the open sheet, and a link opens the sheet it names
+  const found = Boolean(
+    requested &&
+    (linked?.id === requested ||
+      submissions.some(submission => submission.id === requested))
+  )
+  // The url follows the open sheet, and a link opens the sheet it names once
+  // it is found, a link to a submission that is gone leaves it
   const last = useRef(selected)
   useEffect(() => {
     const previous = last.current
     last.current = selected
     if (selected !== previous) setRequested(selected)
-    else if (requested && requested !== selected) openSheet(sheetId(requested))
-  }, [selected, requested, openSheet, setRequested])
+    else if (requested && requested !== selected) {
+      if (found) openSheet(sheetId(requested))
+      else if (!linkPending) setRequested(undefined)
+    }
+  }, [selected, requested, found, linkPending, openSheet, setRequested])
   const [exporting, setExporting] = useState(false)
+  const [exportFailed, setExportFailed] = useState<string>()
   const visible = inputs.slice(0, columns)
   const title = visible.slice(0, 1)
   const rest = visible.slice(1)
@@ -341,6 +359,7 @@ function FormSubmissions({entryId, definition, locales}: FormSubmissionsProps) {
 
   async function exportCsv() {
     setExporting(true)
+    setExportFailed(undefined)
     try {
       const client = store.get(clientAtom)
       const query = submissionQuery(filter)
@@ -355,6 +374,8 @@ function FormSubmissions({entryId, definition, locales}: FormSubmissionsProps) {
         if (submissions.length < 500) break
       }
       download(definition, all)
+    } catch (error) {
+      setExportFailed(errorMessage(error))
     } finally {
       setExporting(false)
     }
@@ -442,6 +463,11 @@ function FormSubmissions({entryId, definition, locales}: FormSubmissionsProps) {
           Export CSV
         </Button>
       </div>
+      {exportFailed && (
+        <Alert variant="destructive">
+          Could not export the submissions: {exportFailed}
+        </Alert>
+      )}
       <Table
         aria-label="Submissions"
         items={submissions}
@@ -597,14 +623,38 @@ function SubmissionSheet({
   const definition = submission.definition as FormDefinition
   const groups = answerGroups(definition, submission.values, submission.locale)
 
-  async function update(status: SubmissionStatus) {
-    await store.get(clientAtom).updateSubmission(entryId, submission.id, status)
-    reload(count => count + 1)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<string>()
+
+  // One change at a time, a failed one shows why
+  async function run(change: () => Promise<void>) {
+    setBusy(true)
+    setFailed(undefined)
+    try {
+      await change()
+    } catch (error) {
+      setFailed(errorMessage(error))
+    } finally {
+      setBusy(false)
+    }
   }
 
-  async function remove() {
-    await store.get(clientAtom).deleteSubmission(entryId, submission.id)
-    reload(count => count + 1)
+  function update(status: SubmissionStatus) {
+    return run(async () => {
+      await store
+        .get(clientAtom)
+        .updateSubmission(entryId, submission.id, status)
+      reload(count => count + 1)
+    })
+  }
+
+  function remove() {
+    return run(async () => {
+      await store.get(clientAtom).deleteSubmission(entryId, submission.id)
+      // It is gone, so is its sheet
+      onClose()
+      reload(count => count + 1)
+    })
   }
 
   return (
@@ -615,6 +665,7 @@ function SubmissionSheet({
         <SheetClose aria-label="Close submission" />
       </SheetHeader>
       <SheetBody>
+        {failed && <Alert variant="destructive">{failed}</Alert>}
         {groups.map((group, index) => (
           <SheetSection key={index} title={group.title}>
             {/* Questions are often long, the answer reads best below it */}
@@ -683,6 +734,7 @@ function SubmissionSheet({
             variant="ghost"
             size="sm"
             icon={IcRoundCheck}
+            disabled={busy}
             onClick={() => update('read')}
           >
             Mark as read
@@ -693,6 +745,7 @@ function SubmissionSheet({
             variant="ghost"
             size="sm"
             icon={IcRoundUnarchive}
+            disabled={busy}
             onClick={() => update('read')}
           >
             Restore
@@ -702,6 +755,7 @@ function SubmissionSheet({
             variant="ghost"
             size="sm"
             icon={IcRoundArchive}
+            disabled={busy}
             onClick={() => update('archived')}
           >
             Archive
@@ -713,6 +767,7 @@ function SubmissionSheet({
             size="sm"
             color="destructive"
             icon={IcRoundDelete}
+            disabled={busy}
           >
             Delete
           </DialogTrigger>
@@ -764,8 +819,7 @@ function SubmissionFiles({entryId, input, files}: SubmissionFilesProps) {
     link.href = url
     link.download = file.name
     link.click()
-    // Does nothing for a signed url of forms.files
-    URL.revokeObjectURL(url)
+    revokeLater(url)
   }
 
   return (
@@ -844,5 +898,18 @@ function download(definition: FormDefinition, submissions: Array<Submission>) {
   link.href = url
   link.download = `submissions-${localDay(Date.now() / 1000)}.csv`
   link.click()
-  URL.revokeObjectURL(url)
+  revokeLater(url)
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * Frees the url of a download once the browser started it: revoked right
+ * after the click, some browsers cancel the download. Does nothing for a
+ * signed url of forms.files.
+ */
+function revokeLater(url: string) {
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }

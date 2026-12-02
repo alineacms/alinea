@@ -294,3 +294,14 @@ test('picks the options of a rule without closing the sheet', async ({
   await expect(screenshots).toHaveAttribute('aria-current', 'true')
   await expect(screenshots).toContainText('Disabled if Service is Facilities')
 })
+
+test('settings show the fields they need', async ({mount, page}) => {
+  await mount(<Notifications />)
+  await page.getByRole('tab', {name: 'Notifications'}).click()
+  const full = page.getByText('Message when full')
+  await expect(full).toHaveCount(0)
+  const limit = page.getByRole('textbox', {name: 'Maximum submissions'})
+  await limit.fill('10')
+  await limit.press('Tab')
+  await expect(full).toBeVisible()
+})

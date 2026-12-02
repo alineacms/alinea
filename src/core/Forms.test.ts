@@ -4,13 +4,13 @@ import {type FormsClient, formsOf, uploadFile} from './Forms.js'
 const file = new Blob(['%PDF-1.4'], {type: 'application/pdf'})
 const ticket = {
   url: 'https://example.com/api?action=formUpload&token=x',
-  method: 'PUT'
+  method: 'POST'
 } as const
 
 async function answer(
   response: Response | Error,
   locale?: string,
-  to: {url: string; method: 'PUT'} = ticket
+  to: {url: string; method: 'POST' | 'PUT'} = ticket
 ) {
   const respond = async () => {
     if (response instanceof Error) throw response
@@ -59,11 +59,20 @@ test('the error of a bucket is not shown to visitors', async () => {
   })
 })
 
-test('an upload to a route without put explains itself', async () => {
-  expect(await answer(new Response('', {status: 405}))).toEqual({
-    message: 'The file could not be uploaded',
-    logged: 1
-  })
+test('an upload to the handler is text, which browsers send without asking first', async () => {
+  const fetch = spyOn(globalThis, 'fetch').mockImplementation(
+    Object.assign(async () => new Response(null, {status: 204}), {
+      preconnect: globalThis.fetch.preconnect
+    })
+  )
+  try {
+    expect(await uploadFile(ticket, file)).toBeUndefined()
+    const [, init] = fetch.mock.calls[0]
+    expect(init?.method).toBe('POST')
+    expect(init?.headers).toEqual({'content-type': 'text/plain'})
+  } finally {
+    fetch.mockRestore()
+  }
 })
 
 test('an error page of the host is not shown to visitors', async () => {
@@ -75,7 +84,7 @@ test('an error page of the host is not shown to visitors', async () => {
 })
 
 test('an upload the browser could not send shows an error', async () => {
-  // Eg. a handler on another origin whose route does not answer OPTIONS
+  // Eg. a handler on another origin that can not be reached
   const blocked = new TypeError('Failed to fetch')
   expect(await answer(blocked, 'nl')).toEqual({
     message: 'Het bestand kon niet worden geüpload',

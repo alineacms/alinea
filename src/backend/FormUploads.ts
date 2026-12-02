@@ -23,6 +23,7 @@ import {
   type FormProblems,
   translate
 } from '#/field/form/FormMessages.js'
+import {pendingFor} from './api/SubmissionStore.js'
 import {HandleAction} from './HandleAction.js'
 import {fileKey, overLimit, submissionStore, visitorHash} from './FormSubmit.js'
 import {fileInputs, loadForm} from './FormLoad.js'
@@ -42,12 +43,13 @@ interface UploadTicket extends FormFileRef {
   locale?: string | null
 }
 
-/** The browser uploads from the site to the handler, which may be elsewhere */
-export const uploadCors = {
-  'access-control-allow-origin': '*',
-  'access-control-allow-methods': 'PUT',
-  'access-control-allow-headers': 'content-type'
-}
+/**
+ * The browser uploads from the site to the handler, which may be elsewhere.
+ * The upload is a plain POST of text, which browsers send without asking
+ * first, so the route needs no OPTIONS. The answer may be read by any site:
+ * the ticket in the url is what allows the upload.
+ */
+export const uploadCors = {'access-control-allow-origin': '*'}
 
 export function parsePrepareRequest(body: unknown): PrepareUploadRequest {
   if (
@@ -62,12 +64,35 @@ export function parsePrepareRequest(body: unknown): PrepareUploadRequest {
     entryId: body.entryId,
     locale: typeof body.locale === 'string' ? body.locale : null,
     input: body.input,
-    name: body.name,
+    name: fileName(body.name),
     size: body.size,
     type: typeof body.type === 'string' ? body.type : '',
     visitor: typeof body.visitor === 'string' ? body.visitor : undefined
   }
 }
+
+/**
+ * The name a visitor gave a file, as it is stored and attached to mails:
+ * without folders or control characters and not too long, keeping its
+ * extension
+ */
+export function fileName(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? ''
+  const clean = Array.from(base)
+    .filter(char => {
+      const code = char.charCodeAt(0)
+      return code >= 32 && code !== 127
+    })
+    .join('')
+    .trim()
+  if (!clean) throw new HttpError(400, 'Missing the name of the file')
+  if (clean.length <= maxNameLength) return clean
+  const dot = clean.lastIndexOf('.')
+  const extension = dot > 0 && clean.length - dot <= 16 ? clean.slice(dot) : ''
+  return clean.slice(0, maxNameLength - extension.length) + extension
+}
+
+const maxNameLength = 200
 
 /** The largest file an input accepts, in bytes */
 function maxSize(config: Config, input: FormInputData): number {
@@ -143,15 +168,17 @@ export async function prepareUpload(
   const url = new URL(handlerUrl)
   url.searchParams.set('action', HandleAction.FormUpload)
   url.searchParams.set('token', token)
-  return {ok: true, url: url.href, method: 'PUT', token}
+  return {ok: true, url: url.href, method: 'POST', token}
 }
 
 async function readTicket(
   token: string,
-  secret: string
+  secret: string,
+  /** Seconds a ticket is still read after it expired */
+  tolerance = 0
 ): Promise<UploadTicket | undefined> {
   try {
-    const payload = await verify(token, secret)
+    const payload = await verify(token, secret, {clockTolerance: tolerance})
     if (isRecord(payload) && payload.purpose === 'form-upload')
       return payload as unknown as UploadTicket
   } catch {}
@@ -304,7 +331,9 @@ export async function resolveFiles(
       continue
     }
     if (typeof value !== 'string' || value === '') continue
-    const ticket = await readTicket(value, secret)
+    // The ticket expires for uploading, the file it uploaded is kept until it
+    // is submitted or its pending row is removed, see `pendingFor`
+    const ticket = await readTicket(value, secret, pendingFor)
     if (!ticket || ticket.entryId !== entryId || ticket.input !== key)
       errors[name] = {code: 'uploadAgain'}
     else tickets.set(ticket.id, {ticket, name})

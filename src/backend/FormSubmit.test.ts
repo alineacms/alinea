@@ -12,7 +12,7 @@ import {LocalDB} from '#/database/LocalDB.js'
 import {Config, Field, Form} from '#/index.js'
 import {role} from '#/core/Role.js'
 import {Database as BunSqlite} from 'bun:sqlite'
-import {expect, test} from 'bun:test'
+import {expect, spyOn, test} from 'bun:test'
 import * as driver from 'rado/driver'
 
 const Contact = Config.document('Contact', {
@@ -195,7 +195,11 @@ test('bots are told it worked, nothing is stored', async () => {
 test('bots see the message of the form like people do', async () => {
   const {submit} = await setup({
     form: ServiceForm,
-    set: {title: 'Request', inputs: rows, after: 'message', message: 'Thanks!'}
+    set: {
+      title: 'Request',
+      inputs: rows,
+      formSettings: {after: 'message', message: 'Thanks!'}
+    }
   })
   const result = await submit({
     name: 'Bot',
@@ -267,30 +271,32 @@ test('mails go out through the mailer and are noted on the submission', async ()
       title: 'Request',
       path: 'request',
       inputs: rows,
-      after: 'message',
-      message: 'Thanks!',
-      mails: [
-        {
-          _id: 'desk',
-          _index: 'a0',
-          _type: 'mail',
-          name: 'Helpdesk',
-          to: 'address',
-          address: 'desk@example.com',
-          subject: 'Request from {{name}}',
-          body: 'Write back to {{email}}'
-        },
-        {
-          _id: 'fails',
-          _index: 'a1',
-          _type: 'mail',
-          name: 'Fails',
-          to: 'address',
-          address: 'fail@example.com',
-          subject: 'Fails',
-          body: ''
-        }
-      ]
+      formSettings: {
+        after: 'message',
+        message: 'Thanks!',
+        mails: [
+          {
+            _id: 'desk',
+            _index: 'a0',
+            _type: 'mail',
+            name: 'Helpdesk',
+            to: 'address',
+            address: 'desk@example.com',
+            subject: 'Request from {{name}}',
+            body: 'Write back to {{email}}'
+          },
+          {
+            _id: 'fails',
+            _index: 'a1',
+            _type: 'mail',
+            name: 'Fails',
+            to: 'address',
+            address: 'fail@example.com',
+            subject: 'Fails',
+            body: ''
+          }
+        ]
+      }
     },
     forms: {
       mailer(mail) {
@@ -358,7 +364,7 @@ test('the page is kept without its query, onSubmit hears of it', async () => {
 test('submissions of a form with a retention expire', async () => {
   const {entryId, store, submit} = await setup({
     form: ServiceForm,
-    set: {title: 'Request', inputs: rows, keep: '30'}
+    set: {title: 'Request', inputs: rows, formSettings: {keep: '30'}}
   })
   await submit({name: 'Ann', email: 'ann@example.com'})
   expect((await store.listSubmissions(entryId)).total).toBe(1)
@@ -437,7 +443,11 @@ async function status(
 test('a form closes once it took its most submissions', async () => {
   const {entryId, submit, handle} = await setup({
     form: ServiceForm,
-    set: {title: 'Waiting list', inputs: rows, limit: 1, full: 'It is full'}
+    set: {
+      title: 'Waiting list',
+      inputs: rows,
+      formSettings: {limit: 1, full: 'It is full'}
+    }
   })
   expect(await status(handle, entryId)).toEqual({open: true})
   const first = await submit({name: 'Ann', email: 'ann@example.com'})
@@ -487,9 +497,15 @@ test('answers sent at the same time pass the checks one at a time', async () => 
   expect(both.map(result => result.body.ok).sort()).toEqual([false, true])
   const full = await setup({
     form: ServiceForm,
-    set: {title: 'Waiting list', inputs: rows, limit: 1}
+    set: {title: 'Waiting list', inputs: rows, formSettings: {limit: 1}}
   })
-  await Promise.all([full.submit(ann), full.submit(ann), full.submit(ann)])
+  const sent = await Promise.all([
+    full.submit(ann),
+    full.submit(ann),
+    full.submit(ann)
+  ])
+  // The last place goes to one of them, the others are refused
+  expect(sent.filter(result => result.body.ok)).toHaveLength(1)
   expect((await full.store.listSubmissions(full.entryId)).total).toBe(1)
 })
 
@@ -506,12 +522,53 @@ test('settings are read from the fields of Form.notifications', async () => {
   expect((await named.store.listSubmissions(named.entryId)).total).toBe(2)
   const kept = await setup({
     form: FormPage,
-    set: {title: 'Kept', form: rows, keep: '30', limit: 1}
+    set: {title: 'Kept', form: rows, formSettings: {keep: '30', limit: 1}}
   })
   expect((await kept.submit(ann)).body.ok).toBe(true)
   expect((await kept.submit(ann)).body.ok).toBe(false)
   await kept.store.purgeSubmissions(later)
   expect((await kept.store.listSubmissions(kept.entryId)).total).toBe(0)
+})
+
+test('answers that were kept are sent, also when what follows fails', async () => {
+  const sent: Array<FormMail> = []
+  const {entryId, store, submit} = await setup({
+    form: ServiceForm,
+    set: {
+      title: 'Request',
+      inputs: rows,
+      formSettings: {
+        message: 'Thanks!',
+        mails: [
+          {
+            _id: 'desk',
+            _index: 'a0',
+            _type: 'mail',
+            name: 'Helpdesk',
+            to: 'address',
+            address: 'desk@example.com',
+            subject: 'Request',
+            body: ''
+          }
+        ]
+      }
+    },
+    forms: {mailer: mail => void sent.push(mail)}
+  })
+  const failing = spyOn(store, 'notifiedSubmission').mockRejectedValue(
+    new Error('Database went away')
+  )
+  const logged = spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const result = await submit({name: 'Ann', email: 'ann@example.com'})
+    // Sending again would keep the answers and send the mails twice
+    expect(result.body).toEqual({ok: true, confirmation: 'Thanks!'})
+    expect(sent).toHaveLength(1)
+    expect((await store.listSubmissions(entryId)).total).toBe(1)
+  } finally {
+    failing.mockRestore()
+    logged.mockRestore()
+  }
 })
 
 test('a page with Form.notifications sends its mails and its message', async () => {
@@ -522,19 +579,21 @@ test('a page with Form.notifications sends its mails and its message', async () 
       title: 'Contact',
       path: 'contact',
       form: rows,
-      message: 'Thanks!',
-      mails: [
-        {
-          _id: 'desk',
-          _index: 'a0',
-          _type: 'mail',
-          name: 'Helpdesk',
-          to: 'address',
-          address: 'desk@example.com',
-          subject: 'From {{name}}',
-          body: 'Hi'
-        }
-      ]
+      formSettings: {
+        message: 'Thanks!',
+        mails: [
+          {
+            _id: 'desk',
+            _index: 'a0',
+            _type: 'mail',
+            name: 'Helpdesk',
+            to: 'address',
+            address: 'desk@example.com',
+            subject: 'From {{name}}',
+            body: 'Hi'
+          }
+        ]
+      }
     },
     forms: {mailer: mail => void sent.push(mail)}
   })
@@ -550,8 +609,10 @@ test('a page with Form.notifications goes to a page after sending', async () => 
       title: 'Contact',
       path: 'contact',
       form: rows,
-      after: 'page',
-      page: {_id: 'link', _type: 'entry', _entry: 'thanks'}
+      formSettings: {
+        after: 'page',
+        page: {_id: 'link', _type: 'entry', _entry: 'thanks'}
+      }
     }
   })
   await db.create({
@@ -567,7 +628,7 @@ test('a form goes to the page in its own language', async () => {
   const {db, submit} = await setup({
     form: ServiceForm,
     locale: 'nl',
-    set: {title: 'Aanvraag', inputs: rows, after: 'page'}
+    set: {title: 'Aanvraag', inputs: rows, formSettings: {after: 'page'}}
   })
   for (const locale of ['en', 'nl'])
     await db.create({
@@ -580,7 +641,12 @@ test('a form goes to the page in its own language', async () => {
   await db.update({
     id: formId,
     locale: 'nl',
-    set: {page: {_id: 'link', _type: 'entry', _entry: 'thanks'}} as never
+    set: {
+      formSettings: {
+        after: 'page',
+        page: {_id: 'link', _type: 'entry', _entry: 'thanks'}
+      }
+    } as never
   })
   const result = await submit({name: 'Ann', email: 'ann@example.com'})
   expect(result.body).toEqual({ok: true, redirect: '/nl/thanks-nl'})
@@ -612,8 +678,9 @@ test('submissions are listed by the language they were sent in', async () => {
 })
 
 test('keep and most submissions are the same in every language', () => {
-  for (const key of ['keep', 'limit'])
-    expect(CoreField.options(Type.field(ServiceForm, key)!).shared).toBe(true)
+  const {keep, limit} = ServiceForm.formSettings
+  expect(CoreField.options(keep).shared).toBe(true)
+  expect(CoreField.options(limit).shared).toBe(true)
 })
 
 test('rules on the language follow the language of the form', async () => {
@@ -639,19 +706,21 @@ test('rules on the language follow the language of the form', async () => {
             showWhen: dutch
           }
         ],
-        mails: [
-          {
-            _id: 'nl',
-            _index: 'a0',
-            _type: 'mail',
-            name: 'Dutch desk',
-            to: 'address',
-            address: 'nl@example.com',
-            sendWhen: dutch,
-            subject: 'Nieuw',
-            body: ''
-          }
-        ]
+        formSettings: {
+          mails: [
+            {
+              _id: 'nl',
+              _index: 'a0',
+              _type: 'mail',
+              name: 'Dutch desk',
+              to: 'address',
+              address: 'nl@example.com',
+              sendWhen: dutch,
+              subject: 'Nieuw',
+              body: ''
+            }
+          ]
+        }
       },
       forms: {mailer: mail => void sent.push(mail.to[0])}
     })
@@ -694,10 +763,12 @@ test('a mail links to the submission and attaches its files', async () => {
     set: {
       title: 'Request',
       inputs: [...rows, file('a', 'a2', 'Shot'), file('b', 'a3', 'Other')],
-      mails: [
-        {...mail, _id: 'desk', name: 'Desk', attach: true},
-        {...mail, _id: 'plain', name: 'Plain'}
-      ]
+      formSettings: {
+        mails: [
+          {...mail, _id: 'desk', name: 'Desk', attach: true},
+          {...mail, _id: 'plain', name: 'Plain'}
+        ]
+      }
     },
     forms: {
       mailer: mail => void sent.push(mail),
@@ -733,7 +804,7 @@ test('a mail links to the submission and attaches its files', async () => {
       context
     )
     const ticket = await prepared.json()
-    await handle(new Request(ticket.url, {method: 'PUT', body: png}), context)
+    await handle(new Request(ticket.url, {method: 'POST', body: png}), context)
     return ticket.token as string
   }
   const shot = await upload('shot', 'shot.png')

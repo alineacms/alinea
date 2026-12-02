@@ -254,7 +254,11 @@ export function formsOf(client: () => Promise<FormsClient>): Forms {
  * uploaded. What went wrong beyond that is for the console.
  */
 export async function uploadFile(
-  ticket: {url: string; method: 'PUT'; headers?: Record<string, string>},
+  ticket: {
+    url: string
+    method: 'POST' | 'PUT'
+    headers?: Record<string, string>
+  },
   file: Blob,
   locale?: string | null,
   messages?: FormLocaleMessages
@@ -270,17 +274,20 @@ export async function uploadFile(
   try {
     response = await fetch(ticket.url, {
       method: ticket.method,
-      headers: {
-        'content-type': file.type || 'application/octet-stream',
-        ...ticket.headers
-      },
+      headers: handled
+        ? // Sent as text the browser asks nothing first, the handler takes
+          // the type from the ticket
+          {'content-type': 'text/plain'}
+        : {
+            'content-type': file.type || 'application/octet-stream',
+            ...ticket.headers
+          },
       body: file
     })
   } catch (cause) {
-    // Browsers ask first when the url is on another origin than the page,
-    // which a route without OPTIONS or a bucket without CORS does not answer
+    // A browser asks the bucket first, which it must allow (CORS)
     const hint = handled
-      ? 'export OPTIONS from the route of createHandler'
+      ? 'is the handler reachable from the site?'
       : 'the bucket must allow PUT from the site (CORS)'
     return failed(`${url?.origin} could not be reached, ${hint}`, cause)
   }
@@ -289,9 +296,6 @@ export async function uploadFile(
   if (!handled) return failed(`the bucket answered ${response.status}`, text)
   const refused = parseRefusal(text)
   if (refused) return refused
-  // Routes made before forms had file inputs only export GET and POST
-  if (response.status === 405)
-    return failed('export PUT from the route of createHandler')
   if (response.status === 413)
     return failed(
       'the host refused a request this large, keep the maximum size of ' +

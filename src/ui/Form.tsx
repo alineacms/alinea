@@ -138,8 +138,8 @@ export interface FormProps extends Omit<
    */
   values?: Record<string, string>
   /**
-   * The language rules on the language test, that of the form entry it was
-   * queried from by default
+   * The language that rules on the language test against, by default that
+   * of the form entry it was queried from
    */
   locale?: string | null
   /** Errors by the key of the input, when the form is sent another way */

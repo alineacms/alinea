@@ -1,3 +1,4 @@
+import {within} from '#/core/util/Async.js'
 import {Config} from '#/core/Config.js'
 import type {
   FormFileKey,
@@ -44,9 +45,9 @@ import {
 } from '#/field/form/FormSubmission.js'
 import {
   type FormSettings,
-  formKeys,
   formParts,
-  formSettings
+  formSettings,
+  settingsKey
 } from '#/field/form/FormType.js'
 import {EntryReference} from '#/picker/entry/EntryReference.js'
 import {type FormLocation, fileInputs, loadForm} from './FormLoad.js'
@@ -203,26 +204,36 @@ export async function submitForm(
     notified: [],
     page: pageOf(posted.get(formPage))
   }
-  // Submissions sent before expire by the setting as it is now too
-  await store.retainSubmissions(request.entryId, settings.keep)
-  const repeated = await store.storeSubmission({
-    ...submission,
-    ...submissionIndex(result.definition, result.values),
-    unique: uniqueAnswers(result.definition, result.values),
-    visitor,
-    expiresAt: settings.keep === null ? null : now + settings.keep
+  // Answers to one form are kept one at a time here, so the last place goes
+  // to one of the visitors sending at the same time
+  const kept = await inTurn(request.entryId, async () => {
+    const full = await fullMessage(store, request.entryId, settings)
+    if (full) return {full}
+    // Submissions sent before expire by the setting as it is now too
+    await store.retainSubmissions(request.entryId, settings.keep)
+    const repeated = await store.storeSubmission({
+      ...submission,
+      ...submissionIndex(result.definition, result.values),
+      unique: uniqueAnswers(result.definition, result.values),
+      visitor,
+      expiresAt: settings.keep === null ? null : now + settings.keep
+    })
+    if (repeated.length > 0) return {repeated}
+    // Another server can have taken the place meanwhile: those sent last
+    // are refused after all
+    if (
+      await pastLimit(store, request.entryId, submission.id, settings.limit)
+    ) {
+      await store.deleteSubmission(request.entryId, submission.id)
+      return {full: settings.full || {code: 'closed' as const}}
+    }
+    return {}
   })
-  if (repeated.length > 0) {
+  if (kept.full) return {ok: false, message: text(kept.full)}
+  if (kept.repeated) {
     const errors: FormProblems = {}
-    for (const key of repeated) errors[key] = {code: 'alreadySent'}
+    for (const key of kept.repeated) errors[key] = {code: 'alreadySent'}
     return {ok: false, ...translateErrors(errors, text)}
-  }
-  // Submissions sent at the same time all passed the check above, the one
-  // that took a place too many is refused after all
-  const over = await fullMessage(store, request.entryId, settings, 1)
-  if (over) {
-    await store.deleteSubmission(request.entryId, submission.id)
-    return {ok: false, message: text(over)}
   }
   // Files of inputs the rules hid stay behind and are cleaned up later
   const submitted = submittedFiles(result.values)
@@ -240,51 +251,61 @@ export async function submitForm(
     return {ok: false, message: text({code: 'uploadAgain'})}
   }
   // Mails go out once the answers are kept, so none is sent for answers
-  // that were lost
-  if (formKeys(type).mails) {
-    // The dashboard is served by the site, at its admin path
-    const site = Config.baseUrl(config) ?? handlerUrl
-    const dashboard = site && new URL(Config.adminPath(config), site)
-    const mails = formMails(
-      Field.options(field).inputs,
-      rows,
-      parts.mails,
-      result.values,
-      {
-        locale,
-        link: dashboard
-          ? dashboard.href +
-            href({
-              entryId: request.entryId,
-              locale,
-              submission: submission.id
-            })
-          : undefined,
-        entries: site
-          ? await entryUrls(graph, parts.mails, site, locale)
-          : undefined,
-        messages: forms.messages
-      }
-    )
-    const attachments = mails.some(out => out.attach)
-      ? await readFiles(store, forms, request.entryId, submitted)
-      : []
-    submission.notified = await sendMails(
-      forms.mailer,
-      mails.map(out =>
-        out.attach && attachments.length > 0
-          ? {...out, mail: {...out.mail, attachments}}
-          : out
+  // that were lost. The answers are kept now: whatever fails from here on
+  // is logged, the visitor is told they were sent so they don't send them
+  // again.
+  try {
+    if (settingsKey(type)) {
+      // The dashboard is served by the site, at its admin path
+      const site = Config.baseUrl(config) ?? handlerUrl
+      const dashboard = site && new URL(Config.adminPath(config), site)
+      const mails = formMails(
+        Field.options(field).inputs,
+        rows,
+        parts.mails,
+        result.values,
+        {
+          locale,
+          link: dashboard
+            ? dashboard.href +
+              href({
+                entryId: request.entryId,
+                locale,
+                submission: submission.id
+              })
+            : undefined,
+          entries: site
+            ? await entryUrls(graph, parts.mails, site, locale)
+            : undefined,
+          messages: forms.messages
+        }
       )
-    )
-    if (submission.notified.length > 0)
-      await store.notifiedSubmission(
-        request.entryId,
-        submission.id,
-        submission.notified
+      const attachments = mails.some(out => out.attach)
+        ? await readFiles(store, forms, request.entryId, submitted)
+        : []
+      submission.notified = await sendMails(
+        forms.mailer,
+        mails.map(out =>
+          out.attach && attachments.length > 0
+            ? {...out, mail: {...out.mail, attachments}}
+            : out
+        )
       )
+      if (submission.notified.length > 0)
+        await store.notifiedSubmission(
+          request.entryId,
+          submission.id,
+          submission.notified
+        )
+    }
+  } catch (error) {
+    console.error('Alinea could not send the mails of a form submission', error)
   }
-  await purgeSubmissions(store, forms, now)
+  try {
+    await purgeSubmissions(store, forms, now)
+  } catch (error) {
+    console.error('Alinea could not remove expired form submissions', error)
+  }
   if (forms.onSubmit)
     try {
       const title = typeof data.title === 'string' ? data.title : ''
@@ -292,7 +313,13 @@ export async function submitForm(
     } catch (error) {
       console.error('Alinea forms.onSubmit failed', error)
     }
-  return sent()
+  return sent().catch(error => {
+    console.error(
+      'Alinea could not find where a form goes after sending',
+      error
+    )
+    return {ok: true}
+  })
 }
 
 /** Whether the published form of an entry still takes answers */
@@ -320,8 +347,7 @@ export async function formStatus(
 async function fullMessage(
   store: Required<SubmissionsApi>,
   entryId: string,
-  {limit, full}: FormSettings,
-  over = 0
+  {limit, full}: FormSettings
 ): Promise<string | FormMessage | undefined> {
   if (limit === null) return undefined
   // Archived submissions count, deleted ones free their place
@@ -329,8 +355,50 @@ async function fullMessage(
     status: 'all',
     limit: 1
   })
-  if (total < limit + over) return undefined
+  if (total < limit) return undefined
   return full || {code: 'closed'}
+}
+
+const turns = new Map<string, Promise<unknown>>()
+
+/** Runs `task` once the tasks started before it for `key` are done */
+function inTurn<T>(key: string, task: () => Promise<T>): Promise<T> {
+  const previous = turns.get(key) ?? Promise.resolve()
+  const result = previous.then(task)
+  const done = result.then(
+    () => {},
+    () => {}
+  )
+  turns.set(key, done)
+  void done.then(() => {
+    if (turns.get(key) === done) turns.delete(key)
+  })
+  return result
+}
+
+/**
+ * Whether a stored submission took a place past the limit: it is one of the
+ * latest, by when they were sent, of those over it
+ */
+async function pastLimit(
+  store: Required<SubmissionsApi>,
+  entryId: string,
+  id: string,
+  limit: number | null
+): Promise<boolean> {
+  if (limit === null) return false
+  // Archived submissions count, deleted ones free their place
+  const {total} = await store.listSubmissions(entryId, {
+    status: 'all',
+    limit: 1
+  })
+  const over = total - limit
+  if (over <= 0) return false
+  const latest = await store.listSubmissions(entryId, {
+    status: 'all',
+    limit: over
+  })
+  return latest.submissions.some(submission => submission.id === id)
 }
 
 /**
@@ -512,6 +580,9 @@ async function entryUrls(
  * Sends the mails, returning the names of those that went out. A mail that
  * fails is reported, the answers are stored anyway.
  */
+/** How long a mail may take to send, in milliseconds */
+const mailTimeout = 15_000
+
 async function sendMails(
   mailer: FormMailer | undefined,
   mails: Array<FormMailOut>
@@ -526,7 +597,8 @@ async function sendMails(
   const sent = await Promise.all(
     mails.map(async ({name, mail}) => {
       try {
-        await mailer(mail)
+        // A mailer that hangs must not hold the answer to the visitor
+        await within(Promise.resolve(mailer(mail)), mailTimeout)
         return [name]
       } catch (error) {
         console.error(`Alinea could not send the form mail "${name}"`, error)

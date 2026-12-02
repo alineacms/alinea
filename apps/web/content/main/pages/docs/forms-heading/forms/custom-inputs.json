@@ -316,7 +316,7 @@
     {
       "_type": "CodeBlock",
       "_id": "3LKpK0YffuCMRvEqAFuZ4q17l7g",
-      "code": "'use client'\n\nimport {Form, type FormInputViewProps, type FormProps} from 'alinea/ui'\n\nfunction RatingInput({input, name, error, disabled}: FormInputViewProps) {\n  const max = Number(input.settings.max ?? 5)\n  return (\n    <fieldset data-input=\"rating\" data-invalid={error ? '' : undefined}>\n      <legend>\n        {input.label}\n        {input.required && ' *'}\n      </legend>\n      {Array.from({length: max}, (_, index) => (\n        <label key={index}>\n          <input\n            type=\"radio\"\n            name={name}\n            value={index + 1}\n            required={input.required}\n            disabled={disabled}\n          />\n          {index + 1}\n        </label>\n      ))}\n      {error && <p role=\"alert\">{error}</p>}\n    </fieldset>\n  )\n}\n\nconst views = {rating: RatingInput}\n\nexport function RatedForm(props: Omit<FormProps, 'views'>) {\n  return <Form {...props} views={views} />\n}",
+      "code": "'use client'\n\nimport {Form, type FormInputViewProps, type FormProps} from 'alinea/ui/Form'\n\nfunction RatingInput({input, name, error, disabled}: FormInputViewProps) {\n  const max = Number(input.settings.max ?? 5)\n  return (\n    <fieldset data-input=\"rating\" data-invalid={error ? '' : undefined}>\n      <legend>\n        {input.label}\n        {input.required && ' *'}\n      </legend>\n      {Array.from({length: max}, (_, index) => (\n        <label key={index}>\n          <input\n            type=\"radio\"\n            name={name}\n            value={index + 1}\n            required={input.required}\n            disabled={disabled}\n          />\n          {index + 1}\n        </label>\n      ))}\n      {error && <p role=\"alert\">{error}</p>}\n    </fieldset>\n  )\n}\n\nconst views = {rating: RatingInput}\n\nexport function RatedForm(props: Omit<FormProps, 'views'>) {\n  return <Form {...props} views={views} />\n}",
       "fileName": "RatingInput.tsx",
       "language": "tsx",
       "compact": false
@@ -373,7 +373,7 @@
     {
       "_type": "CodeBlock",
       "_id": "3MVuRPWrWiyTOCIp504e12VwEGB",
-      "code": "'use client'\n\nimport {Form, type FormContentViewProps, type FormProps} from 'alinea/ui'\n\nfunction NoticeView({content}: FormContentViewProps) {\n  const {title, tone} = content.data as {title?: string; tone?: string}\n  return <aside data-tone={tone}>{title}</aside>\n}\n\nexport function SiteForm(props: FormProps) {\n  return <Form {...props} views={{notice: NoticeView}} />\n}",
+      "code": "'use client'\n\nimport {Form, type FormContentViewProps, type FormProps} from 'alinea/ui/Form'\n\nfunction NoticeView({content}: FormContentViewProps) {\n  const {title, tone} = content.data as {title?: string; tone?: string}\n  return <aside data-tone={tone}>{title}</aside>\n}\n\nexport function SiteForm(props: FormProps) {\n  return <Form {...props} views={{notice: NoticeView}} />\n}",
       "fileName": "",
       "language": "tsx",
       "compact": false

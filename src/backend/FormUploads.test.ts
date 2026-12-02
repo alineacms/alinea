@@ -1,6 +1,7 @@
 import {SubmissionStore} from '#/backend/api/SubmissionStore.js'
 import {composeBackend} from '#/backend/api/CreateBackend.js'
 import {createHandler} from '#/backend/Handler.js'
+import {fileName} from '#/backend/FormUploads.js'
 import {createCMS} from '#/core.js'
 import type {
   AuthedContext,
@@ -13,7 +14,7 @@ import type {FormFileStorage, FormsOptions} from '#/core/Forms.js'
 import {LocalDB} from '#/database/LocalDB.js'
 import {Config, Field, Form} from '#/index.js'
 import {Database as BunSqlite} from 'bun:sqlite'
-import {expect, test} from 'bun:test'
+import {expect, setSystemTime, test} from 'bun:test'
 import * as driver from 'rado/driver'
 
 const Contact = Config.document('Contact', {
@@ -91,7 +92,7 @@ async function setup(forms?: FormsOptions) {
   ) {
     // A stream is sent in chunks, without a content-length
     const body = chunked ? new Blob([content]).stream() : content
-    const request = new Request(url, {method: 'PUT', body})
+    const request = new Request(url, {method: 'POST', body})
     if (chunked) expect(request.headers.get('content-length')).toBeNull()
     const response = await handle(request, context)
     const text = await response.text()
@@ -145,6 +146,25 @@ test('an uploaded file is stored with the submission', async () => {
     errors: {screenshot: 'Upload the file again'},
     codes: {screenshot: 'uploadAgain'}
   })
+})
+
+test('a file uploaded early is kept when the form is sent after its ticket expired', async () => {
+  const {prepare, upload, submit} = await setup()
+  const ticket = await prepare('error.png', png.length)
+  if (!ticket.ok) throw new Error(ticket.message)
+  expect(await upload(ticket.url, png)).toEqual({status: 204, error: ''})
+  // The visitor fills in the rest of a long form
+  setSystemTime(new Date(Date.now() + 20 * 60 * 1000))
+  try {
+    expect(
+      await submit([
+        ['name', 'Ann'],
+        ['screenshot', ticket.token]
+      ])
+    ).toEqual({ok: true})
+  } finally {
+    setSystemTime()
+  }
 })
 
 test('files are checked before and while they are uploaded', async () => {
@@ -319,18 +339,17 @@ test('a browser on another origin may upload', async () => {
   const {prepare, handle} = await setup()
   const ticket = await prepare('error.png', png.length)
   if (!ticket.ok) throw new Error(ticket.message)
-  const preflight = new Request(ticket.url, {
-    method: 'OPTIONS',
-    headers: {
-      origin: 'https://www.example.com',
-      'access-control-request-method': 'PUT',
-      'access-control-request-headers': 'content-type'
-    }
+  // A POST of text, which browsers send to another origin without asking
+  // first, so the route of the site needs no OPTIONS
+  expect(ticket.method).toBe('POST')
+  const upload = new Request(ticket.url, {
+    method: 'POST',
+    headers: {origin: 'https://www.example.com', 'content-type': 'text/plain'},
+    body: png
   })
-  const response = await handle(preflight, context)
+  const response = await handle(upload, context)
   expect(response.status).toBe(204)
   expect(response.headers.get('access-control-allow-origin')).toBe('*')
-  expect(response.headers.get('access-control-allow-methods')).toBe('PUT')
 })
 
 function bucket() {
@@ -407,4 +426,14 @@ test('files uploaded to a bucket are checked as they are submitted', async () =>
   expect(kept.size).toBe(0)
   expect(await send(png)).toBeUndefined()
   expect(kept.size).toBe(1)
+})
+
+test('the names of uploaded files are cleaned up', () => {
+  expect(fileName('C:\\Users\\ann\\cv.pdf')).toBe('cv.pdf')
+  expect(fileName('../../etc/passwd')).toBe('passwd')
+  expect(fileName('report\u0000\n.pdf')).toBe('report.pdf')
+  const long = fileName(`${'a'.repeat(300)}.pdf`)
+  expect(long).toHaveLength(200)
+  expect(long.endsWith('.pdf')).toBe(true)
+  expect(() => fileName(' / ')).toThrow()
 })

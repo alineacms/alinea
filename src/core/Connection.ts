@@ -1,5 +1,6 @@
 import type {Request, Response} from '@alinea/iso'
 import type {FormMessageCode} from '#/field/form/FormMessages.js'
+import type {FormDefinition} from '#/field/form/FormDefinition.js'
 import type {CommitRequest} from './db/CommitRequest.js'
 import type {Mutation} from './db/Mutation.js'
 import type {Draft, DraftKey} from './Draft.js'
@@ -120,7 +121,7 @@ export interface Submission {
   /** The answers by the key of their input */
   values: Record<string, unknown>
   /** The form as it was sent, so the answers keep their labels */
-  definition: unknown
+  definition: FormDefinition
   /** When it was sent, in seconds */
   createdAt: number
   status: SubmissionStatus
@@ -186,7 +187,7 @@ export interface FormFileRef {
   type: string
 }
 
-/** A file of a form kept outside the database, see orms.files */
+/** A file of a form kept outside the database, see forms.files */
 export interface FormFileKey {
   entryId: string
   id: string
@@ -238,7 +239,8 @@ export type PrepareUploadResult =
   | {
       ok: true
       url: string
-      method: 'PUT'
+      /** POST to the handler, PUT to the bucket of `forms.files` */
+      method: 'POST' | 'PUT'
       /** Headers the browser sends along with the file */
       headers?: Record<string, string>
       token: string

@@ -405,6 +405,7 @@ function filled(settings: Record<string, unknown>) {
 
 function attributes(input: Input, settings: Record<string, unknown>) {
   const result: Record<string, string | number | boolean> = {}
+  // The settings are those of this input, typed by its own definition
   const all = input.attributes?.(settings as any) ?? {}
   for (const [name, value] of Object.entries(all))
     if (value !== undefined && value !== '' && value !== false)

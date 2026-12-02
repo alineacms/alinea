@@ -118,7 +118,7 @@ const AnswerTable = table(
 const tables = [VersionTable, SubmissionTable, FileTable, AnswerTable]
 
 /** Files that were uploaded but not submitted are removed after this long */
-const pendingFor = 24 * 60 * 60
+export const pendingFor = 24 * 60 * 60
 
 const pageSize = 50
 const maxPageSize = 500
@@ -245,7 +245,8 @@ export class SubmissionStore implements SubmissionsApi {
         .from(SubmissionTable)
         .innerJoin(VersionTable, eq(VersionTable.id, SubmissionTable.version))
         .where(where)
-        .orderBy(desc(SubmissionTable.createdAt))
+        // Sent in the same second, they keep an order between pages
+        .orderBy(desc(SubmissionTable.createdAt), desc(SubmissionTable.id))
         .limit(limit)
         .offset(Math.max(query.offset ?? 0, 0)),
       db.select({total: count()}).from(SubmissionTable).where(where)

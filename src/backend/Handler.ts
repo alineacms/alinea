@@ -115,6 +115,7 @@ export interface HandlerOptions extends HandlerHooks {
    * Hands the requests about forms to another handler, as the dev server
    * does to let the app answer them with its own options. Requests of
    * editors are checked here first.
+   * @internal
    */
   forwardForms?(request: Request): Promise<Response>
 }

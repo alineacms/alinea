@@ -146,6 +146,7 @@ export namespace Input {
   }
 
   export function parse(input: Input, raw: FormRaw, settings: object): unknown {
+    // The settings are those of this input, typed by its own definition
     if (input.parse) return input.parse(raw, settings as any)
     const [first] = raw
     // Browsers send the line breaks of a textarea as \r\n

@@ -282,7 +282,7 @@
       "content": [
         {
           "_type": "text",
-          "text": "The form has to be a field of the entry itself, not one inside a list or a block. An entry holds one form and its submissions are those of the entry, so a type with more than one `Field.form` is an error in your config. The mails, what happens after sending, Keep submissions and Maximum submissions are only read from the fields of `Form.notifications(form)`, not from other fields with the same name."
+          "text": "The form has to be a field of the entry itself, not one inside a list or a block. An entry holds one form and its submissions are those of the entry, so a type with more than one `Field.form` is an error in your config. `Form.notifications(form)` stores the mails, what happens after sending, Keep submissions and Maximum submissions together under one key, `formSettings`, so they leave the keys of your own fields alone."
         }
       ]
     },
@@ -303,14 +303,14 @@
       "content": [
         {
           "_type": "text",
-          "text": "Querying a form field gives the form definition: a list of the inputs and sections of the published form, with their keys, labels, settings and rules. It is plain data, so a server component can pass it on. Render it with `<Form>` from `alinea/ui`:"
+          "text": "Querying a form field gives the form definition: a list of the inputs and sections of the published form, with their keys, labels, settings and rules. It is plain data, so a server component can pass it on. Render it with `<Form>` from `alinea/ui/Form`:"
         }
       ]
     },
     {
       "_type": "CodeBlock",
       "_id": "3LZLNRbItvkDvVUfKfy7LkWg9Fl",
-      "code": "import {cms} from '@/cms'\nimport {FormEntry} from '@/schema/FormEntry'\nimport {Query} from 'alinea'\nimport {Form} from 'alinea/ui'\nimport {notFound} from 'next/navigation'\nimport {prepareUpload, submitForm} from './actions'\n\ninterface PageProps {\n  params: Promise<{slug: string}>\n}\n\nexport default async function FormPage({params}: PageProps) {\n  const {slug} = await params\n  const form = await cms.first({\n    type: FormEntry,\n    path: slug,\n    select: {id: Query.id, title: Query.title, inputs: FormEntry.inputs}\n  })\n  if (!form) notFound()\n  return (\n    <main>\n      <h1>{form.title}</h1>\n      <Form\n        definition={form.inputs}\n        action={submitForm.bind(null, form.id)}\n        upload={prepareUpload.bind(null, form.id)}\n      />\n    </main>\n  )\n}",
+      "code": "import {cms} from '@/cms'\nimport {FormEntry} from '@/schema/FormEntry'\nimport {Query} from 'alinea'\nimport {Form} from 'alinea/ui/Form'\nimport {notFound} from 'next/navigation'\nimport {prepareUpload, submitForm} from './actions'\n\ninterface PageProps {\n  params: Promise<{slug: string}>\n}\n\nexport default async function FormPage({params}: PageProps) {\n  const {slug} = await params\n  const form = await cms.first({\n    type: FormEntry,\n    path: slug,\n    select: {id: Query.id, title: Query.title, inputs: FormEntry.inputs}\n  })\n  if (!form) notFound()\n  return (\n    <main>\n      <h1>{form.title}</h1>\n      <Form\n        definition={form.inputs}\n        action={submitForm.bind(null, form.id)}\n        upload={prepareUpload.bind(null, form.id)}\n      />\n    </main>\n  )\n}",
       "fileName": "app/forms/[slug]/page.tsx",
       "language": "tsx",
       "compact": false
@@ -321,7 +321,7 @@
       "content": [
         {
           "_type": "text",
-          "text": "The answers go to a server action, which sends them to the handler with `cms.forms.submit`. It uses your API key, so call it on the server only. Pass the `visitor`, for example their IP address, so one visitor can only send a form so often, see Storage and security:"
+          "text": "The answers go to a server action, which sends them to the handler with `cms.forms.submit`. It sends your `ALINEA_API_KEY` along, so call it on the server only and set that key where your site runs, see Deploy: Alinea Cloud gives you one, a site that hosts Alinea itself sets its own. During `alinea dev` no key is needed. Forms work with the CMS of `alinea/next` for now, `cms.forms` is not there with other frameworks. Pass the `visitor`, for example their IP address, so one visitor can only send a form so often, see Storage and security:"
         }
       ]
     },
@@ -349,25 +349,7 @@
       "content": [
         {
           "_type": "text",
-          "text": "The `upload` prop is only needed when the form has a file input. With it, the browser asks your action for a signed ticket per file and uploads the file to the handler itself, so files don't pass through your server action. The handler receives those uploads as `PUT` requests, so export your handler for `PUT` as well:"
-        }
-      ]
-    },
-    {
-      "_type": "CodeBlock",
-      "_id": "3L33ThSasP2Gv6akH2qqklgWXXG",
-      "code": "import {cms} from '@/cms'\nimport {createHandler} from 'alinea/next'\n\nconst handler = createHandler({cms})\n\nexport const GET = handler\nexport const POST = handler\nexport const PUT = handler\nexport const OPTIONS = handler",
-      "fileName": "app/(alinea)/api/cms/route.ts",
-      "language": "tsx",
-      "compact": false
-    },
-    {
-      "_type": "paragraph",
-      "textAlign": "left",
-      "content": [
-        {
-          "_type": "text",
-          "text": "A route made before Alinea had forms only exports `GET` and `POST`. Without `PUT` the handler never receives the files. Without `OPTIONS` browsers refuse to upload when a visitor is on another address than the `baseUrl` of your config, for example `www.` or a preview deployment, since Next.js answers that request itself. In both cases `<Form>` shows that the file could not be uploaded under its input and logs what is missing in the console of the browser."
+          "text": "The `upload` prop is only needed when the form has a file input. With it, the browser asks your action for a signed ticket per file and uploads the file to the handler itself, so files don't pass through your server action. The route of your handler takes those uploads as they are, it needs nothing more than `GET` and `POST`."
         }
       ]
     },

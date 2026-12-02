@@ -6,14 +6,14 @@ import {HttpError} from '#/core/HttpError.js'
 import {getWorkspace} from '#/core/Internal.js'
 import {Root} from '#/core/Root.js'
 import {Type} from '#/core/Type.js'
-import {entries} from '#/core/util/Objects.js'
+import {entries, isRecord} from '#/core/util/Objects.js'
 import {formInputs} from '#/field/form/FormAnswers.js'
 import {
   type FormInputData,
   formDefinition
 } from '#/field/form/FormDefinition.js'
 import {formOf} from '#/field/form/FormField.js'
-import {formKeys} from '#/field/form/FormType.js'
+import {settingsKey} from '#/field/form/FormType.js'
 import type {Input} from '#/field/form/FormInput.js'
 import {fillForm, fillMails} from '#/field/form/FormShare.js'
 
@@ -81,7 +81,8 @@ function withFallbacks(
   type: Type
 ): Record<string, unknown> {
   const {data} = entry
-  const mails = formKeys(type).mails
+  const settings = settingsKey(type)
+  const ownSettings = settings ? data[settings] : undefined
   if (!entry.locale) return data
   const root = rootOf(config, entry)
   const others = Root.fallbackOrder(
@@ -96,12 +97,18 @@ function withFallbacks(
       data[key],
       others.map(other => other[key])
     ),
-    ...(mails &&
-      mails in data && {
-        [mails]: fillMails(
-          data[mails],
-          others.map(other => other[mails])
-        )
+    ...(settings &&
+      isRecord(ownSettings) && {
+        [settings]: {
+          ...ownSettings,
+          mails: fillMails(
+            ownSettings.mails,
+            others.map(other => {
+              const theirs = other[settings]
+              return isRecord(theirs) ? theirs.mails : undefined
+            })
+          )
+        }
       })
   }
 }

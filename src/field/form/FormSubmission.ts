@@ -5,6 +5,7 @@ import {type FormState, formState} from './FormConditions.js'
 import {
   type FormDefinition,
   type FormInputData,
+  type FormRow,
   type FormSectionData,
   type FormSectionItem,
   formDefinition,
@@ -219,4 +220,25 @@ function isEmpty(value: unknown): boolean {
   if (typeof value === 'string') return value.trim() === ''
   if (Array.isArray(value)) return value.length === 0
   return false
+}
+
+/** The definition of a form, from the rows stored in its field */
+export function storedDefinition(
+  field: FormField,
+  rows: ReadonlyArray<FormRow> | undefined
+): FormDefinition {
+  return formDefinition(Field.options(field).inputs, rows)
+}
+
+/**
+ * Checks the answers sent for a form, from the rows stored in its field, see
+ * `validateSubmission`
+ */
+export function validateStored(
+  field: FormField,
+  rows: ReadonlyArray<FormRow> | undefined,
+  data: FormData,
+  options?: FormValidateOptions
+): FormValidation {
+  return validateSubmission(field, rows, data, options)
 }

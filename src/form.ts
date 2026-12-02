@@ -1,26 +1,21 @@
 export type {
+  FormFileRef,
   FormStatus,
   PrepareUploadResult,
-  Submission
+  Submission,
+  SubmissionStatus
 } from '#/core/Connection.js'
-export type {
-  FormFileStorage,
-  FormMail,
-  FormMailer,
-  FormRateLimit,
-  FormSubmitEvent,
-  FormsOptions,
-  FormUploadFile
-} from '#/core/Forms.js'
-export {options} from '#/field/form/FormChoices.js'
+export type {Forms, FormSubmitOptions, FormUploadFile} from '#/core/Forms.js'
+export type {FormConditionData, FormKind} from '#/field/form/FormConditions.js'
+export {options} from '#/field/form/FormOptions.js'
 export type {FormChoice} from '#/field/form/FormChoices.js'
-export {formDefinition as definition} from '#/field/form/FormDefinition.js'
 export {inputsOf, isFormInput} from '#/field/form/FormDefinition.js'
 export type {
   FormContentData,
   FormDefinition,
   FormInputData,
   FormItem,
+  FormRepeat,
   FormSectionData,
   FormSectionItem,
   FormWidth
@@ -60,7 +55,10 @@ export type {
   FormMessageParams,
   FormMessages
 } from '#/field/form/FormMessages.js'
-export {validateSubmission as validate} from '#/field/form/FormSubmission.js'
+export {
+  storedDefinition as definition,
+  validateStored as validate
+} from '#/field/form/FormSubmission.js'
 export type {
   FormErrors,
   FormResult,
@@ -75,6 +73,8 @@ export {
 } from '#/field/form/FormType.js'
 export type {
   FormNotificationFields,
+  FormSettingsField,
+  FormSettingsFields,
   FormTypeConfig,
   FormTypeFields
 } from '#/field/form/FormType.js'

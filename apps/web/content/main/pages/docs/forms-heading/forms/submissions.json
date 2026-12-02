@@ -534,7 +534,7 @@
     {
       "_type": "CodeBlock",
       "_id": "3LNvdENodhfF6VxP3TtNqTXkBln",
-      "code": "import {cms} from '@/cms'\nimport {createHandler} from 'alinea/next'\nimport {Resend} from 'resend'\n\nconst resend = new Resend(process.env.RESEND_API_KEY)\n\nconst handler = createHandler({\n  cms,\n  forms: {\n    mailer: mail =>\n      resend.emails.send({from: 'My site <forms@example.com>', ...mail})\n  }\n})\n\nexport const GET = handler\nexport const POST = handler\nexport const PUT = handler\nexport const OPTIONS = handler",
+      "code": "import {cms} from '@/cms'\nimport {createHandler} from 'alinea/next'\nimport {Resend} from 'resend'\n\nconst resend = new Resend(process.env.RESEND_API_KEY)\n\nconst handler = createHandler({\n  cms,\n  forms: {\n    mailer: mail =>\n      resend.emails.send({from: 'My site <forms@example.com>', ...mail})\n  }\n})\n\nexport const GET = handler\nexport const POST = handler",
       "fileName": "app/(alinea)/api/cms/route.ts",
       "language": "tsx",
       "compact": false
@@ -746,7 +746,7 @@
     {
       "_type": "CodeBlock",
       "_id": "3MgzyXWYQFI0ehIN6k3uw5VZHzd",
-      "code": "const status = await cms.forms.status(form._id, {locale})\nif (!status.open) return <p>{status.message}</p>\nreturn <SiteForm definition={form.inputs} action={submitForm} />",
+      "code": "const status = await cms.forms.status(form.id, {locale})\nif (!status.open) return <p>{status.message}</p>\nreturn (\n  <SiteForm\n    definition={form.inputs}\n    action={submitForm.bind(null, form.id)}\n  />\n)",
       "fileName": "",
       "language": "tsx",
       "compact": false

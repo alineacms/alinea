@@ -28,8 +28,23 @@ import {
 import {HandleAction} from './HandleAction.js'
 
 function expectJson(request: Request) {
-  if (!request.headers.get('content-type')?.includes('application/json'))
-    throw new HttpError(400, 'Expected JSON')
+  // The type itself, a parameter naming it is not enough: browsers send
+  // text/plain across sites without asking first
+  const type = request.headers
+    .get('content-type')
+    ?.split(';')[0]
+    .trim()
+    .toLowerCase()
+  if (type !== 'application/json') throw new HttpError(400, 'Expected JSON')
+}
+
+/** The JSON in a parameter, or a 400 for one that is not */
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw new HttpError(400, 'Invalid query')
+  }
 }
 
 async function submissionOf(
@@ -75,7 +90,8 @@ export function isVisitorUpload(request: Request): boolean {
   const action = new URL(request.url).searchParams.get('action')
   return (
     action === HandleAction.FormUpload &&
-    (request.method === 'PUT' || request.method === 'OPTIONS')
+    request.method === 'POST' &&
+    new URL(request.url).searchParams.has('token')
   )
 }
 
@@ -148,9 +164,7 @@ export async function handleFormRequest(
 
   // Visitors upload the files of a form from their browser, the signed
   // ticket the site asked for is all it takes
-  if (action === HandleAction.FormUpload && request.method === 'OPTIONS')
-    return new Response(null, {status: 204, headers: uploadCors})
-  if (action === HandleAction.FormUpload && request.method === 'PUT')
+  if (isVisitorUpload(request))
     return receiveUpload(request, api, {forms, secret})
 
   // Answers of a form, sent by the server of the site
@@ -244,7 +258,7 @@ export async function handleFormRequest(
         )
       await purgeSubmissions(store, forms)
       const search = url.searchParams.get('query')
-      const query = search ? parseSubmissionQuery(JSON.parse(search)) : {}
+      const query = search ? parseSubmissionQuery(parseJson(search)) : {}
       if (query.locale !== undefined && !allows(access, query.locale)) refuse()
       return Response.json(
         await store.listSubmissions(

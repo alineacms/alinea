@@ -22,7 +22,8 @@ export const TextFieldView = memo(function TextFieldView({
   const setFieldNode = useSetAtom(fieldNode.value)
   const options = useFieldOptions(field)
   const error = useFieldError(field)
-  // An untranslated text shows what is to be translated
+  // An untranslated text shows what is to be translated, unless the field
+  // has a placeholder of its own
   const translation = useContext(FieldTranslationValue)
   return (
     <TextFieldInput
@@ -40,8 +41,8 @@ export const TextFieldView = memo(function TextFieldView({
         setFieldNode(value)
       }}
       placeholder={
-        (typeof translation === 'string' ? translation : undefined) ??
         options.placeholder ??
+        (typeof translation === 'string' ? translation : undefined) ??
         (options.inline ? options.label : undefined)
       }
       type={options.type}

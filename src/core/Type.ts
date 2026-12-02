@@ -166,8 +166,14 @@ export namespace Type {
   ) {
     const res: Record<string, unknown> = {}
     for (const [key, field] of entries(fields(type))) {
-      if (Field.options(field).shared)
+      if (Field.options(field).shared) {
         res[key] = Field.share(field, entryData[key], target?.[key])
+        continue
+      }
+      // A field holding shared fields, eg. an object, keeps the rest of
+      // its value in each language
+      const part = Field.sharedPart(field, entryData[key], target?.[key])
+      if (part !== undefined) res[key] = part
     }
     if (keys(res).length === 0) return undefined
     return res

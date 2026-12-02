@@ -314,9 +314,14 @@ export class EntryLocaleAtoms {
     // An old URL belongs to the language it was published in
     if (isUntranslated && data) data = dataWithoutAliases(data)
     if (isUntranslated && data && this.requestedLocale) {
-      // Shared values are saved to every language, their links stay as they are
-      const shared = Type.sharedData(type, data) ?? {}
-      const own = fromEntries(entries(data).filter(([key]) => !(key in shared)))
+      // Shared values are saved to every language, their links stay as they
+      // are. Fields nested in an object localize their own links.
+      const own = fromEntries(
+        entries(data).filter(([key]) => {
+          const field = Type.field(type, key)
+          return !field || !Field.options(field).shared
+        })
+      )
       const linkIds = new Set(
         Type.references(type, own)
           .filter(reference => reference.linkType === 'entry')

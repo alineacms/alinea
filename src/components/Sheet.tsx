@@ -47,6 +47,8 @@ function first(root: Element, selector: string): HTMLElement | undefined {
 export interface SheetContentProps extends StyleProps, AriaProps, DataProps {
   /** Called on Escape while focus is inside the sheet, and by `SheetClose` */
   onClose?: () => void
+  /** @deprecated The header has no back button anymore, this is ignored */
+  backLabel?: string
   children: ReactNode
 }
 
@@ -58,6 +60,7 @@ export interface SheetContentProps extends StyleProps, AriaProps, DataProps {
  */
 export function SheetContent({
   onClose,
+  backLabel: _backLabel,
   className,
   children,
   'aria-label': ariaLabel,

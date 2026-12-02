@@ -36,8 +36,14 @@ test('a shared form loads with the texts of another language', async () => {
   await db.sync()
   const input = {_id: 'name', _index: 'a0', _type: 'text', key: 'name'}
   const versions = {
-    en: {inputs: [{...input, label: 'Name'}], mails: [mail('Hello', 'Hi')]},
-    nl: {inputs: [{...input, label: ''}], mails: [mail('Hallo', '')]}
+    en: {
+      inputs: [{...input, label: 'Name'}],
+      formSettings: {mails: [mail('Hello', 'Hi')]}
+    },
+    nl: {
+      inputs: [{...input, label: ''}],
+      formSettings: {mails: [mail('Hallo', '')]}
+    }
   }
   for (const [locale, data] of Object.entries(versions))
     await db.mutate([
@@ -56,7 +62,10 @@ test('a shared form loads with the texts of another language', async () => {
     locale: 'nl'
   })
   expect(inputs.map(input => input.label)).toEqual(['Name'])
-  const [sent] = data.mails as Array<{subject: string; body: string}>
+  const {mails} = data.formSettings as {
+    mails: Array<{subject: string; body: string}>
+  }
+  const [sent] = mails
   expect([sent.subject, sent.body]).toEqual(['Hallo', 'Hi'])
 })
 

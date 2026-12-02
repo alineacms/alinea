@@ -34,9 +34,24 @@
       "width": "full",
       "placeholder": "Choose a subject",
       "options": [
-        {"_id": "general", "_index": "a0", "_type": "option", "label": "General question"},
-        {"_id": "feedback", "_index": "a1", "_type": "option", "label": "Feedback"},
-        {"_id": "press", "_index": "a2", "_type": "option", "label": "Press"}
+        {
+          "_id": "general",
+          "_index": "a0",
+          "_type": "option",
+          "label": "General question"
+        },
+        {
+          "_id": "feedback",
+          "_index": "a1",
+          "_type": "option",
+          "label": "Feedback"
+        },
+        {
+          "_id": "press",
+          "_index": "a2",
+          "_type": "option",
+          "label": "Press"
+        }
       ]
     },
     {
@@ -57,7 +72,10 @@
         {
           "_type": "paragraph",
           "content": [
-            {"_type": "text", "text": "I agree to the "},
+            {
+              "_type": "text",
+              "text": "I agree to the "
+            },
             {
               "_type": "text",
               "text": "privacy policy",
@@ -87,5 +105,7 @@
       "param": "utm_campaign"
     }
   ],
-  "keep": "90"
+  "formSettings": {
+    "keep": "90"
+  }
 }

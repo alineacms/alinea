@@ -1,4 +1,5 @@
 import type {StoredSubmission} from '#/core/Connection.js'
+import type {FormDefinition} from '#/field/form/FormDefinition.js'
 import {Database as BunSqlite} from 'bun:sqlite'
 import {expect, test} from 'bun:test'
 import * as driver from 'rado/driver'
@@ -9,6 +10,9 @@ function createStore() {
     db: driver['bun:sqlite'](new BunSqlite(':memory:'))
   })
 }
+
+// Only what the store keeps of a form, not a full definition
+const definition = [{id: 'name', label: 'Name'}] as unknown as FormDefinition
 
 function submission(
   id: string,
@@ -21,7 +25,7 @@ function submission(
     locale: null,
     field: 'inputs',
     values: {name: id},
-    definition: [{id: 'name', label: 'Name'}],
+    definition,
     createdAt,
     status: 'new',
     notified: null,
@@ -44,7 +48,7 @@ test('submissions are listed a page at a time, the latest first', async () => {
   const last = await store.listSubmissions('form', {limit: 2, offset: 4})
   expect(last.submissions.map(s => s.id)).toEqual(['s0'])
   // The form they were sent with is stored once and comes with each
-  expect(last.submissions[0].definition).toEqual([{id: 'name', label: 'Name'}])
+  expect(last.submissions[0].definition).toEqual(definition)
 })
 
 test('submissions are found by status, time, choice and text', async () => {

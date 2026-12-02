@@ -11,7 +11,7 @@
       "content": [
         {
           "_type": "text",
-          "text": "`<Form>` from `alinea/ui` renders a form definition as plain HTML: a `<form>` with labels, controls, help texts and error messages, without styles of its own. It applies the rules of the form while visitors fill it in, sends the answers and shows the result."
+          "text": "`<Form>` from `alinea/ui/Form` renders a form definition as plain HTML: a `<form>` with labels, controls, help texts and error messages, without styles of its own. It applies the rules of the form while visitors fill it in, sends the answers and shows the result."
         }
       ]
     },
@@ -128,7 +128,7 @@
               "content": [
                 {
                   "_type": "text",
-                  "text": "`locale`: the language rules on the language test. A definition you query carries the language of its entry, pass `locale` only to test another one."
+                  "text": "`locale`: the language that rules on the language test against. A definition you query carries the language of its entry, pass `locale` only to test another one."
                 }
               ]
             }
@@ -200,7 +200,7 @@
     {
       "_type": "CodeBlock",
       "_id": "3LGaWzvsw6S6vekZXG9qqxP6r4D",
-      "code": "import {Form, type FormProps} from 'alinea/ui'\nimport styles from './FormView.module.css'\n\nconst views = {\n  form: <form className={styles.form} />,\n  row: <div className={styles.row} />,\n  label: <label className={styles.label} />,\n  help: <div className={styles.help} />,\n  error: <p className={styles.error} />,\n  control: <input className={styles.control} />,\n  choice: <label className={styles.choice} />,\n  choiceControl: <input className={styles.choiceControl} />,\n  section: <fieldset className={styles.section} />,\n  legend: <legend className={styles.legend} />,\n  item: <div className={styles.item} />,\n  add: <button className={styles.add} />,\n  remove: <button className={styles.remove} />,\n  submit: <button className={styles.submit} />,\n  confirmation: <p className={styles.confirmation} />\n}\n\ninterface FormViewProps {\n  definition: FormProps['definition']\n  action: FormProps['action']\n  upload: FormProps['upload']\n}\n\nexport function FormView({definition, action, upload}: FormViewProps) {\n  return (\n    <Form\n      definition={definition}\n      views={views}\n      action={action}\n      upload={upload}\n    />\n  )\n}",
+      "code": "import {Form, type FormProps} from 'alinea/ui/Form'\nimport styles from './FormView.module.css'\n\nconst views = {\n  form: <form className={styles.form} />,\n  row: <div className={styles.row} />,\n  label: <label className={styles.label} />,\n  help: <div className={styles.help} />,\n  error: <p className={styles.error} />,\n  control: <input className={styles.control} />,\n  choice: <label className={styles.choice} />,\n  choiceControl: <input className={styles.choiceControl} />,\n  section: <fieldset className={styles.section} />,\n  legend: <legend className={styles.legend} />,\n  item: <div className={styles.item} />,\n  add: <button className={styles.add} />,\n  remove: <button className={styles.remove} />,\n  submit: <button className={styles.submit} />,\n  confirmation: <p className={styles.confirmation} />\n}\n\ninterface FormViewProps {\n  definition: FormProps['definition']\n  action: FormProps['action']\n  upload: FormProps['upload']\n}\n\nexport function FormView({definition, action, upload}: FormViewProps) {\n  return (\n    <Form\n      definition={definition}\n      views={views}\n      action={action}\n      upload={upload}\n    />\n  )\n}",
       "fileName": "FormView.tsx",
       "language": "tsx",
       "compact": false
@@ -658,7 +658,7 @@
     {
       "_type": "CodeBlock",
       "_id": "3L5YKck7PI105lJRqM4IRHHC2L0",
-      "code": "'use client'\n\nimport {Form, FormInput, type FormInputViewProps} from 'alinea/ui'\n\nfunction Textarea(props: FormInputViewProps) {\n  const maxLength = props.input.attributes.maxLength\n  return (\n    <div className=\"textarea\">\n      <FormInput {...props} />\n      {maxLength && <p className=\"hint\">At most {maxLength} characters</p>}\n    </div>\n  )\n}\n\nconst views = {\n  textarea: Textarea\n}",
+      "code": "'use client'\n\nimport {Form, FormInput, type FormInputViewProps} from 'alinea/ui/Form'\n\nfunction Textarea(props: FormInputViewProps) {\n  const maxLength = props.input.attributes.maxLength\n  return (\n    <div className=\"textarea\">\n      <FormInput {...props} />\n      {maxLength && <p className=\"hint\">At most {maxLength} characters</p>}\n    </div>\n  )\n}\n\nconst views = {\n  textarea: Textarea\n}",
       "fileName": "FormView.tsx",
       "language": "tsx",
       "compact": false

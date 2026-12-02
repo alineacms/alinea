@@ -137,6 +137,15 @@ export interface FieldData<
    * form keeps the texts of the other language and shares its structure.
    */
   share?: (source: StoredValue, target: StoredValue | undefined) => StoredValue
+  /**
+   * For a field that is not shared but holds shared fields, eg. an object:
+   * its value in another language with the shared fields written into it,
+   * from the language it was saved in. Undefined when it holds none.
+   */
+  sharedPart?: (
+    source: StoredValue,
+    target: StoredValue | undefined
+  ) => StoredValue | undefined
   /** Validate fields nested in the value (list rows, object fields, blocks) */
   nestedErrors?: (
     value: StoredValue,
@@ -262,6 +271,18 @@ export namespace Field {
   ): StoredValue {
     const data = getField(field)
     return data.share ? data.share(source, target) : source
+  }
+
+  /**
+   * The value of a field that holds shared fields, with those written into
+   * the value of another language, or undefined when it holds none
+   */
+  export function sharedPart<StoredValue>(
+    field: Field<StoredValue>,
+    source: StoredValue,
+    target: StoredValue | undefined
+  ): StoredValue | undefined {
+    return getField(field).sharedPart?.(source, target)
   }
 
   export async function queryValue<StoredValue, QueryValue, Mutator, Options>(

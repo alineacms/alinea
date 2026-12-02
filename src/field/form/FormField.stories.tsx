@@ -188,7 +188,7 @@ export function Notifications() {
           title: 'Service request',
           path: 'service-request',
           inputs: rows,
-          mails
+          formSettings: {mails}
         }) as object
       ),
     []

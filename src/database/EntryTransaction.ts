@@ -432,10 +432,7 @@ export class EntryTransaction implements AsyncDisposable {
         assert(typeInstance, `Type not found: ${type}`)
         // Fill in shared fields missing from data without moving its keys
         const shared = Type.sharedData(typeInstance, from.data, data) ?? {}
-        const missing = entries(shared).filter(
-          ([key]) => data[key] === undefined
-        )
-        if (missing.length > 0) data = {...data, ...fromEntries(missing)}
+        data = withMissing(data, shared)
       }
     }
     // Saving over a version of this locale updates its fields
@@ -1405,4 +1402,28 @@ function commonPrefixLength(a: string, b: string): number {
   let length = 0
   while (length < a.length && a[length] === b[length]) length++
   return length
+}
+
+/**
+ * `data` with the values of `shared` it is missing, also inside an object
+ * that holds shared fields, without moving the keys it has
+ */
+function withMissing(
+  data: Record<string, unknown>,
+  shared: Record<string, unknown>
+): Record<string, unknown> {
+  let result = data
+  for (const [key, value] of entries(shared)) {
+    const own = data[key]
+    const next =
+      own === undefined
+        ? value
+        : isRecord(own) && isRecord(value)
+          ? withMissing(own, value)
+          : own
+    if (next === own) continue
+    if (result === data) result = {...data}
+    result[key] = next
+  }
+  return result
 }

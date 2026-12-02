@@ -219,7 +219,7 @@ test('the app answers forms during development, with its own storage', async () 
     expect((await request('submissions')).status).toBe(401)
     // Browsers of visitors upload with a ticket, it is checked here too
     const upload = await request('formUpload&token=wrong', {
-      method: 'PUT',
+      method: 'POST',
       body: 'file'
     })
     expect(upload.status).toBe(401)

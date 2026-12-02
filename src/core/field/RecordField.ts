@@ -1,6 +1,6 @@
 import {Field, type FieldData, type FieldOptions} from '../Field.js'
 import {Type} from '../Type.js'
-import {entries} from '../util/Objects.js'
+import {entries, isRecord} from '../util/Objects.js'
 import {validateType} from '../Validation.js'
 
 export type RecordMutator<T> = {
@@ -81,6 +81,12 @@ export class RecordField<Row, Options extends FieldOptions<Row>> extends Field<
           })
         )
         return row as Row
+      },
+      sharedPart(value, target) {
+        const own = isRecord(target) ? target : undefined
+        const shared = Type.sharedData(type, isRecord(value) ? value : {}, own)
+        if (!shared) return undefined
+        return {...own, ...shared} as Row
       },
       beforeSave({value, ...context}) {
         if (value === undefined || value === null) return value

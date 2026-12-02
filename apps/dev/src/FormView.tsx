@@ -6,7 +6,7 @@ import type {
   FormUploadFile,
   PrepareUploadResult
 } from 'alinea/form'
-import {Form} from 'alinea/ui'
+import {Form} from 'alinea/ui/Form'
 import styles from './FormView.module.css'
 
 export interface FormViewProps {
