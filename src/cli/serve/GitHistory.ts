@@ -22,7 +22,13 @@ export class GitHistory implements HistoryApi {
         '-c',
         'core.quotePath=false',
         'log',
+        // Paths from the directory of the config, which can be below the
+        // root of the repository
+        '--relative',
         '--follow',
+        // Small entries look alike: at git's default of 50% a page's history
+        // continues into another page it was said to be renamed from
+        '-M90%',
         '--name-status',
         // Each commit starts with a record separator: a subject can be empty,
         // so blank lines do not separate commits
@@ -71,7 +77,7 @@ export class GitHistory implements HistoryApi {
       '-c',
       'core.quotePath=false',
       'show',
-      `${ref}:${file}`,
+      `${ref}:./${file}`,
       '--format=%B'
     ])
     try {
