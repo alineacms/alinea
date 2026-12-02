@@ -85,7 +85,7 @@ function takeKeptEdits(): KeptEdits | undefined {
   }
 }
 
-/** Edits kept over a reload, until the editor of their entry takes them. */
+/** Edits kept over a reload, the first edit node of their entry takes them. */
 export const keptEditsAtom = atom<KeptEdits | undefined>(takeKeptEdits())
 
 /**

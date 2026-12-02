@@ -38,7 +38,7 @@ import {
 import type {ReactiveNode} from '#/dashboard/atoms/ReactiveNode.js'
 import {rootAtoms, type RootAtoms} from '#/dashboard/atoms/root.js'
 import {policyAtom} from '#/dashboard/atoms/user.js'
-import {keptEditsAtom, openEditsAtom} from '#/dashboard/atoms/version.js'
+import {openEditsAtom} from '#/dashboard/atoms/version.js'
 import {styler} from '@alinea/styler'
 import {useAtom, useAtomValueRaw, useSetAtom} from 'jotai'
 import {type ReactNode, useEffect, useLayoutEffect, useRef} from 'react'
@@ -102,6 +102,7 @@ export const entryPage = page(async (page, get) => {
       )
     }
     const selectedNode = await get(localeData.selectedNode)
+    const editNode = await get(localeData.editNode)
     const richTextImages = await get(localeData.richTextImages)
     const parentNeedsTranslation = await get(localeData.parentNeedsTranslation)
     const sourceLocale = get(localeData.translationSourceLocale)
@@ -115,6 +116,7 @@ export const entryPage = page(async (page, get) => {
         isSidebarOpen={Boolean(sidebar && isSidebarOpen)}
         localeData={localeData}
         node={selectedNode}
+        editNode={editNode}
         page={page}
         parentNeedsTranslation={parentNeedsTranslation}
         richTextImages={richTextImages}
@@ -243,7 +245,10 @@ interface EntryEditorContentProps {
   selectedEntry: Entry
   sidebar: EntrySidebarProps | undefined
   sourceLocale: string | null
+  /** The node shown, another version than the one edited is read-only */
   node: ReactiveNode<object>
+  /** The node holding the edits, leaving the page saves or discards these */
+  editNode: ReactiveNode<object>
 }
 
 interface EntryOverviewProps {
@@ -307,7 +312,8 @@ function EntryEditorContent({
   selectedEntry,
   sidebar,
   sourceLocale,
-  node
+  node,
+  editNode
 }: EntryEditorContentProps) {
   const typeName = useAtomValueRaw(entry.type)
   const type = useAtomValueRaw(typeAtoms(typeName))
@@ -321,17 +327,15 @@ function EntryEditorContent({
   const View = type.customView
   const {locale} = page
   const isUntranslated = selectedEntry.locale !== locale
-  const setEditing = useSetAtom(localeData.currentlyEditing)
   const setCopyTranslationSource = useSetAtom(localeData.copyTranslationSource)
   const setSourceLocale = useSetAtom(localeData.translationSourceLocale)
   const saveDraft = useSetAtom(localeData.saveDraft)
   const publishEdits = useSetAtom(localeData.publishEdits)
-  const hasErrors = useAtomValueRaw(localeData.hasErrors(node))
-  const reset = useSetAtom(node.reset)
+  const hasErrors = useAtomValueRaw(localeData.hasErrors(editNode))
+  const reset = useSetAtom(editNode.reset)
   const [routeBlock, setRouteBlock] = useAtom(routeBlockAtom)
   const setRouteGuard = useSetAtom(routeGuardAtom)
   const setOpenEdits = useSetAtom(openEditsAtom)
-  const setKeptEdits = useSetAtom(keptEditsAtom)
   const setSidebarOpen = useSetAtom(
     entrySidebarOpen(Boolean(useAtomValueRaw(entry.preview)))
   )
@@ -353,36 +357,28 @@ function EntryEditorContent({
   }
 
   const publishAndConfirm = async () => {
-    await publishEdits(node)
+    await publishEdits(editNode)
     routeBlock?.confirm()
   }
 
   const saveDraftAndConfirm = async () => {
-    await saveDraft(node)
+    await saveDraft(editNode)
     routeBlock?.confirm()
   }
 
   useEffect(() => {
-    const editing = node.readOnly && !isUntranslated ? undefined : node
-    setEditing(editing)
-    // Changes kept over a reload for an update are in this editor now
-    if (editing)
-      setKeptEdits(kept =>
-        kept?.entryId === entry.id && kept.locale === localeData.requestedLocale
-          ? undefined
-          : kept
-      )
-  }, [entry.id, isUntranslated, localeData, node, setEditing, setKeptEdits])
-
-  useEffect(() => {
-    setRouteGuard(node.isDirty)
-    const open = {entryId: entry.id, locale: localeData.requestedLocale, node}
+    setRouteGuard(editNode.isDirty)
+    const open = {
+      entryId: entry.id,
+      locale: localeData.requestedLocale,
+      node: editNode
+    }
     setOpenEdits(open)
     return () => {
-      setRouteGuard(current => (current === node.isDirty ? null : current))
+      setRouteGuard(current => (current === editNode.isDirty ? null : current))
       setOpenEdits(current => (current === open ? null : current))
     }
-  }, [entry.id, localeData, node, setOpenEdits, setRouteGuard])
+  }, [entry.id, localeData, editNode, setOpenEdits, setRouteGuard])
 
   useLayoutEffect(() => {
     if (editorBodyRef.current) editorBodyRef.current.scrollTop = 0

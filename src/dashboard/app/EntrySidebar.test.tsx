@@ -1,8 +1,11 @@
 import {cleanup, fireEvent, render, screen, waitFor} from '#test/react.js'
 import {afterEach, expect, test} from 'bun:test'
 import type {Entry} from '#/core/Entry.js'
+import {Policy} from '#/core/Role.js'
+import {localUser} from '#/core/User.js'
 import {configAtom, localAtom} from '#/dashboard/atoms/core.js'
 import {EntryAtoms} from '#/dashboard/atoms/entry.js'
+import {preloadUserPolicyAtom} from '#/dashboard/atoms/user.js'
 import {atomWithPending} from '#/dashboard/atoms/utils.js'
 import {atom, createStore, Provider} from 'jotai'
 import {cms} from '../fixture/cms.js'
@@ -88,6 +91,7 @@ test('loads sidebar data only when its tab is selected', async () => {
   localeData.historyState = atomWithPending(localeData.historyReady)
   const store = createStore()
   store.set(configAtom, cms.config)
+  store.set(preloadUserPolicyAtom, localUser, Policy.ALLOW_ALL)
   store.set(localAtom, false)
   let sidebar = await entrySidebar(store.get, entry, localeData)
   expect(sidebar).toBeDefined()
@@ -249,6 +253,7 @@ test('starts loading a browser preview without blocking the sidebar', async () =
   })
   const store = createStore()
   store.set(configAtom, cms.config)
+  store.set(preloadUserPolicyAtom, localUser, Policy.ALLOW_ALL)
   store.set(localAtom, false)
   let sidebar: Awaited<ReturnType<typeof entrySidebar>>
 
@@ -305,6 +310,7 @@ test('loads previous versions in place when running locally', async () => {
   localeData.historyState = atomWithPending(localeData.historyReady)
   const store = createStore()
   store.set(configAtom, cms.config)
+  store.set(preloadUserPolicyAtom, localUser, Policy.ALLOW_ALL)
   store.set(localAtom, true)
   expect(store.get(entry.previousVersionsOpen)).toBe(true)
   const sidebar = await entrySidebar(store.get, entry, localeData, false)
@@ -366,6 +372,7 @@ test('entries without a preview have no preview tab and open history', async () 
   localeData.historyState = atomWithPending(localeData.historyReady)
   const store = createStore()
   store.set(configAtom, cms.config)
+  store.set(preloadUserPolicyAtom, localUser, Policy.ALLOW_ALL)
   store.set(localAtom, false)
   const sidebar = await entrySidebar(store.get, entry, localeData)
   expect(sidebar?.selectedTab).toBe('history')

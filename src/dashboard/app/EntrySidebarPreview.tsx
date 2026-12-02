@@ -109,7 +109,7 @@ export function EntrySidebarBrowserPreview({
   )
   const retryPreviewUrl = useSetAtom(localeData.retryPreviewUrl)
   const payloadSignalAtom = localeData.previewPayloadSignal
-  const payloadSignal = useAtomValueRaw(
+  const payloadSignal = useAtomValueRawSync(
     payloadSignalAtom ?? emptyPayloadSignalAtom
   )
   const updatePreviewPayload = useSetAtom(
