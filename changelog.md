@@ -23,6 +23,9 @@
 
 ### Fixes
 
+- The handler only takes a JSON body sent as `application/json`. A body that
+  named it in a parameter of another type, which browsers send across sites
+  without asking first, was taken too.
 - A focused number field stays white.
 - An open translation shows what saving another language wrote into it, eg.
   its shared fields.

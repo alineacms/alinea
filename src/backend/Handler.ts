@@ -474,10 +474,15 @@ export function createHandler({
       }
 
       const body = PLazy.from(() => {
-        const isJson = request.headers
+        // The type itself, a parameter naming it is not enough: browsers send
+        // text/plain across sites without asking first
+        const type = request.headers
           .get('content-type')
-          ?.includes('application/json')
-        if (!isJson) throw new Response('Expected JSON', {status: 400})
+          ?.split(';')[0]
+          .trim()
+          .toLowerCase()
+        if (type !== 'application/json')
+          throw new Response('Expected JSON', {status: 400})
         return request.json()
       })
 

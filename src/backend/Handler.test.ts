@@ -1147,6 +1147,56 @@ test('grants permissions from the content the commit is made on', async () => {
   test.is(published, 'New draft')
 })
 
+test('refuses a body that only names json in a parameter of its type', async () => {
+  const cms = createCMS({schema: {Page}, workspaces: {main}})
+  const db = new LocalDB(cms.config)
+  let writes = 0
+  const handle = createHandler({
+    cms,
+    db,
+    remote(context) {
+      return composeBackend(db, {
+        async verify(): Promise<AuthedContext> {
+          return {
+            ...context,
+            token: 'test',
+            user: {roles: ['admin'], sub: 'admin'}
+          }
+        },
+        async write(request) {
+          writes += 1
+          return db.write(request)
+        }
+      })
+    }
+  })
+  const mutation = [
+    {
+      op: 'create',
+      id: 'entry',
+      type: 'Page',
+      locale: null,
+      data: {title: 'Entry'}
+    }
+  ]
+  // Sent across sites without a preflight, with the cookie of the editor
+  const response = await handle(
+    new Request('http://localhost/api?action=mutate', {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        'content-type': 'text/plain; x=application/json'
+      },
+      body: JSON.stringify(mutation)
+    }),
+    requestContext()
+  )
+  test.is(response.status, 400)
+  test.is(writes, 0)
+  const accepted = await handle(mutationRequest(mutation), requestContext())
+  test.is(accepted.status, 200)
+})
+
 test('serves the history of entries the user can read', async () => {
   const cms = createCMS({
     schema: {Page},
