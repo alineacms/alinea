@@ -3,7 +3,12 @@
 import {type FormState, formState} from '#/field/form/FormConditions.js'
 import {formPage, formSpam} from '#/field/form/FormSpam.js'
 import type {PrepareUploadResult} from '#/core/Connection.js'
-import {type FormUploadFile, uploadFile} from '#/core/Forms.js'
+import {
+  type FormUploadFile,
+  requestUpload,
+  sendAnswers,
+  uploadFile
+} from '#/core/Forms.js'
 import type {FormErrors, FormResult} from '#/field/form/FormSubmission.js'
 import {
   type FormContentData,
@@ -12,6 +17,7 @@ import {
   type FormItem,
   type FormSectionData,
   type FormSectionItem,
+  type QueriedForm,
   inputsOf,
   isFormInput,
   itemId,
@@ -118,17 +124,22 @@ export interface FormProps extends Omit<
   ComponentProps<'form'>,
   'children' | 'action'
 > {
-  definition: FormDefinition
+  /**
+   * The form field as a query gives it, eg. `form={page.form}`. The answers
+   * go to the handler, which checks and stores them and sends the mails.
+   */
+  form: QueriedForm
   views?: FormViews
   /**
-   * Sends the answers, eg. a server action that calls `cms.forms.submit`.
-   * Its errors show on their inputs and its confirmation replaces the form.
+   * Sends the answers instead of the handler, eg. a server action that calls
+   * `cms.forms.submit` and does more once they are sent. Its errors show on
+   * their inputs and its confirmation replaces the form. Files are uploaded
+   * first, the action gets the tokens `cms.forms.submit` takes for them.
    */
   action?: (data: FormData) => Promise<FormResult>
   /**
-   * Asks for a ticket to upload a file, eg. a server action that calls
-   * `cms.forms.prepareUpload`. The browser then uploads files itself, which
-   * keeps them out of the action. Without it files are sent to the action.
+   * Asks for a ticket to upload a file instead of the handler, eg. a server
+   * action that calls `cms.forms.prepareUpload`
    */
   upload?: (file: FormUploadFile) => Promise<PrepareUploadResult>
   /**
@@ -158,16 +169,17 @@ export interface FormProps extends Omit<
 }
 
 /**
- * Renders a form definition as plain HTML. Inputs whose rules do not hold
- * for the answers so far are left out, the browser does not send them.
+ * Renders a queried form as plain HTML and sends the answers to the handler.
+ * Inputs whose rules do not hold for the answers so far are left out, the
+ * browser does not send them.
  */
 export function Form({
-  definition: defined,
+  form,
   values: prefilled,
   locale,
   views = {},
-  action,
-  upload,
+  action: actionProp,
+  upload: uploadProp,
   errors,
   labels: labelsProp,
   placeholderLabels = false,
@@ -179,6 +191,16 @@ export function Form({
     () => ({...defaultLabels, ...labelsProp}),
     [labelsProp]
   )
+  const defined = form.definition
+  const sendsToHandler = Boolean(form.url && form.entryId)
+  const action =
+    actionProp ??
+    (sendsToHandler ? (data: FormData) => sendAnswers(form, data) : undefined)
+  const upload =
+    uploadProp ??
+    (sendsToHandler
+      ? (file: FormUploadFile) => requestUpload(form, file)
+      : undefined)
   // Hidden inputs can take a parameter of the address of the page, which
   // the server rendering the form does not see
   const [address, setAddress] = useState<Record<string, string>>({})
@@ -208,7 +230,7 @@ export function Form({
   const [result, send, pending] = useActionState(
     async (_: FormResult | undefined, posted: FormData) => {
       const uploaded = upload
-        ? await uploadFiles(upload, posted, locale)
+        ? await uploadFiles(upload, posted, locale ?? form.locale)
         : posted
       if (!(uploaded instanceof FormData)) return uploaded
       const result = await action!(uploaded)

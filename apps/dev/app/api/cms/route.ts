@@ -12,6 +12,10 @@ const handler = createHandler({
       driver: 'node:sqlite',
       client: new DatabaseSync('.forms.sqlite')
     },
+    // Who sends answers, to limit how often one visitor does. Use a header
+    // your host sets: a visitor can send x-forwarded-for themselves when
+    // nothing in front of the site replaces it.
+    visitor: request => request.headers.get('x-real-ip'),
     mailer: hook('forms.mailer'),
     onSubmit: hook('forms.onSubmit')
   }

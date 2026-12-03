@@ -1,4 +1,5 @@
 import type {DatabaseDeclaration} from '#/backend/api/CreateBackend.js'
+import type {QueriedForm} from '#/field/form/FormDefinition.js'
 import {type FormLocaleMessages, translate} from '#/field/form/FormMessages.js'
 import {isRecord} from './util/Objects.js'
 import type {
@@ -53,6 +54,20 @@ export interface FormSubmitEvent {
   title: string
 }
 
+/** Answers a visitor sent to the handler, for the hooks of `forms` */
+export interface FormSendEvent {
+  /**
+   * The request of the visitor's browser. Its body is read already, the
+   * answers are in `data`
+   */
+  request: Request
+  /** The id of the form entry */
+  entryId: string
+  locale: string | null
+  /** The answers, a file as the token of its upload */
+  data: FormData
+}
+
 /**
  * Keeps the files visitors upload outside the database, eg. in a private
  * bucket made with `formFiles.s3` from `alinea/backend`
@@ -79,13 +94,16 @@ export interface FormUploadUrl {
 
 /** How often a visitor may send to one form, per hour */
 export interface FormRateLimit {
-  /** Submissions one form takes per hour, 500 by default */
+  /**
+   * Submissions one form takes per hour. Not limited by default: a busy
+   * form, such as a sign-up that just opened, takes everyone.
+   */
   submissions?: number
-  /** Files one form takes per hour, 1000 by default */
+  /** Files one form takes per hour, not limited by default */
   uploads?: number
   /**
-   * What one visitor may send to a form per hour, when the site passes a
-   * `visitor` to `cms.forms.submit`: 20 submissions and 50 files by default
+   * What one visitor may send to a form per hour, once it is known who they
+   * are, see `forms.visitor`: 20 submissions and 50 files by default
    */
   perVisitor?: {submissions?: number; uploads?: number}
 }
@@ -109,10 +127,36 @@ export interface FormsOptions {
    */
   onSubmit?(event: FormSubmitEvent): unknown | Promise<unknown>
   /**
-   * Limits how often a form and one visitor send, by the `visitor` the site
-   * passes to `cms.forms.submit`. Set to false to not limit.
+   * Limits how often a form and one visitor send, see `visitor`. Set to
+   * false to not limit.
    */
   rateLimit?: FormRateLimit | false
+  /**
+   * Who sends answers or files from their browser, to limit how often one
+   * visitor does: anything that identifies them, eg. their address as the
+   * host passes it, `request => request.headers.get('x-real-ip')`. The
+   * handler keeps a hash of it. Without it the address is read from the
+   * header Cloudflare, Vercel, Netlify or Fly set, a host that sets none
+   * limits no one. Return null to not limit visitors.
+   */
+  visitor?(
+    request: Request
+  ): string | null | undefined | Promise<string | null | undefined>
+  /**
+   * Checks the visitor before their answers are taken, eg. the token of a
+   * captcha the form sends along. Answers that fail are refused.
+   */
+  verify?(event: FormSendEvent): boolean | Promise<boolean>
+  /**
+   * The sites whose pages may send answers from the browser, besides that of
+   * the handler and `baseUrl` of the config, eg. `['https://example.com']`
+   */
+  origins?: Array<string>
+  /**
+   * Changes the answers before they are checked and stored, eg. replaces the
+   * id of an entry the form sends with its name: `event.data.set(...)`
+   */
+  prepare?(event: FormSendEvent): void | Promise<void>
   /**
    * Texts for the messages visitors see, by locale and code, which replace
    * those of alinea (en, nl, fr and de) or add a language, eg.
@@ -131,8 +175,8 @@ export interface FormSubmitOptions {
   verify?(): boolean | Promise<boolean>
   /**
    * Who sends it, to limit how often one visitor sends, see
-   * `forms.rateLimit.perVisitor`: anything that identifies them on your
-   * site, eg. the id of their session. The handler only keeps a hash of it.
+   * `forms.visitor`: anything that identifies them on your site, eg. the id
+   * of their session. The handler only keeps a hash of it.
    */
   visitor?: string
   /**
@@ -154,9 +198,10 @@ export interface FormUploadFile {
 
 export interface Forms {
   /**
-   * Sends the answers of a visitor to the form in an entry. Call it from a
-   * server action, it uses the api key. Files posted with the answers are
-   * uploaded first; with the `upload` of `<Form>` the browser uploads them.
+   * Sends the answers of a visitor to the form in an entry, from an `action`
+   * of `<Form>` of your own, eg. to do more once they are sent. It uses the
+   * api key, so call it on the server. Files posted with the answers are
+   * uploaded first; `<Form>` uploads them from the browser itself.
    */
   submit(
     entryId: string,
@@ -165,7 +210,8 @@ export interface Forms {
   ): Promise<SubmitResult>
   /**
    * A ticket for the browser to upload a file to a file input, checked for
-   * its size and type. Call it from the server action `<Form upload>` uses.
+   * its size and type, for an `upload` of `<Form>` of your own. It uses the
+   * api key, so call it on the server.
    */
   prepareUpload(
     entryId: string,
@@ -311,4 +357,82 @@ function parseRefusal(text: string): string | undefined {
     if (isRecord(body) && typeof body.error === 'string') return body.error
   } catch {}
   return undefined
+}
+
+/**
+ * Sends a visitor's answers to the handler from their browser, what `<Form>`
+ * does by default
+ */
+export async function sendAnswers(
+  form: QueriedForm,
+  data: FormData,
+  messages?: FormLocaleMessages
+): Promise<SubmitResult> {
+  const body = new URLSearchParams()
+  for (const [key, value] of data)
+    if (typeof value === 'string') body.append(key, value)
+  const answer = await postForm(form, 'formSend', body)
+  if (answer.ok) return answer.body as SubmitResult
+  console.error(`Alinea could not send the answers: ${answer.problem}`)
+  return {
+    ok: false,
+    message: translate(form.locale, messages)({code: 'notSent'})
+  }
+}
+
+/**
+ * Asks the handler for a ticket to upload a file from the visitor's browser,
+ * what `<Form>` does by default
+ */
+export async function requestUpload(
+  form: QueriedForm,
+  file: FormUploadFile,
+  messages?: FormLocaleMessages
+): Promise<PrepareUploadResult> {
+  const body = new URLSearchParams({
+    input: file.input,
+    name: file.name,
+    size: String(file.size),
+    type: file.type
+  })
+  const answer = await postForm(form, 'formTicket', body)
+  if (answer.ok) return answer.body as PrepareUploadResult
+  console.error(`Alinea could not upload a file: ${answer.problem}`)
+  return {
+    ok: false,
+    message: translate(form.locale, messages)({code: 'uploadFailed'})
+  }
+}
+
+/**
+ * Posts to the handler as a plain form would, so a browser asks nothing
+ * first when it is on another origin
+ */
+async function postForm(
+  form: QueriedForm,
+  action: string,
+  body: URLSearchParams
+): Promise<{ok: true; body: unknown} | {ok: false; problem: string}> {
+  if (!form.url || !form.entryId)
+    return {ok: false, problem: 'the form was not queried from an entry'}
+  const url = new URL(form.url, globalThis.location?.href)
+  url.searchParams.set('action', action)
+  url.searchParams.set('entryId', form.entryId)
+  if (form.locale) url.searchParams.set('locale', form.locale)
+  let response: Response
+  try {
+    response = await fetch(url, {method: 'POST', body})
+  } catch (cause) {
+    return {ok: false, problem: `${url.origin} could not be reached, ${cause}`}
+  }
+  if (!response.ok)
+    return {
+      ok: false,
+      problem: `the handler answered ${response.status} ${await response.text()}`
+    }
+  try {
+    return {ok: true, body: await response.json()}
+  } catch {
+    return {ok: false, problem: 'the handler did not answer with JSON'}
+  }
 }

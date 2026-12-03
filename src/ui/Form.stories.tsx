@@ -1,6 +1,11 @@
-import type {FormDefinition} from '#/field/form/FormDefinition.js'
+import type {FormDefinition, QueriedForm} from '#/field/form/FormDefinition.js'
 import type {FormResult} from '#/field/form/FormSubmission.js'
 import {Form} from './Form.js'
+
+/** A form as a query gives it, not read from an entry */
+function queried(definition: FormDefinition): QueriedForm {
+  return {entryId: '', locale: null, definition}
+}
 
 const definition: FormDefinition = [
   {
@@ -63,7 +68,7 @@ const definition: FormDefinition = [
 export function Rules() {
   return (
     <div style={{maxWidth: 480, padding: 24}}>
-      <Form aria-label="Request" definition={definition} />
+      <Form aria-label="Request" form={queried(definition)} />
     </div>
   )
 }
@@ -84,7 +89,7 @@ export function Submit() {
     <div style={{maxWidth: 480, padding: 24}}>
       <Form
         aria-label="Request"
-        definition={definition}
+        form={queried(definition)}
         action={send}
         noValidate
       />

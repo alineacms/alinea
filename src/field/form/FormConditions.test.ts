@@ -51,11 +51,12 @@ const rows = [
 ]
 
 async function definition(rows: unknown, locale: string | null = null) {
-  return (await CoreField.queryValue(
+  const queried = await CoreField.queryValue(
     inputs,
     structuredClone(rows) as any,
     {locale} as LinkResolver
-  )) as FormDefinition
+  )
+  return queried.definition as FormDefinition
 }
 
 test('rules reach the site by key and option value', async () => {

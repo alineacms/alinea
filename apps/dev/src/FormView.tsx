@@ -1,20 +1,12 @@
 'use client'
 
-import type {
-  FormDefinition,
-  FormResult,
-  FormUploadFile,
-  PrepareUploadResult
-} from 'alinea/form'
+import type {QueriedForm} from 'alinea/form'
 import {Form} from 'alinea/ui/Form'
 import styles from './FormView.module.css'
 
 export interface FormViewProps {
   title: string
-  locale: string | null
-  definition: FormDefinition
-  action: (data: FormData) => Promise<FormResult>
-  upload: (file: FormUploadFile) => Promise<PrepareUploadResult>
+  form: QueriedForm
 }
 
 const views = {
@@ -36,24 +28,12 @@ const views = {
 }
 
 /** A form entry rendered with the default HTML of `<Form>` */
-export function FormView({
-  title,
-  locale,
-  definition,
-  action,
-  upload
-}: FormViewProps) {
+export function FormView({title, form}: FormViewProps) {
   return (
     <main className={styles.FormView}>
       <p className={styles.FormViewEyebrow}>Form</p>
       <h1 className={styles.FormViewTitle}>{title}</h1>
-      <Form
-        definition={definition}
-        locale={locale}
-        views={views}
-        action={action}
-        upload={upload}
-      />
+      <Form form={form} views={views} />
     </main>
   )
 }

@@ -276,7 +276,7 @@ async function uploadProblem(
 }
 
 /** The body of a request, or undefined once it is longer than the limit */
-async function readBody(
+export async function readBody(
   request: Request,
   limit: number
 ): Promise<Uint8Array | undefined> {

@@ -11,7 +11,7 @@
       "content": [
         {
           "_type": "text",
-          "text": "`<Form>` from `alinea/ui/Form` renders a form definition as plain HTML: a `<form>` with labels, controls, help texts and error messages, without styles of its own. It applies the rules of the form while visitors fill it in, sends the answers and shows the result."
+          "text": "`<Form>` from `alinea/ui/Form` renders a form you query as plain HTML: a `<form>` with labels, controls, help texts and error messages, without styles of its own. It applies the rules of the form while visitors fill it in, sends the answers to your handler and shows the result."
         }
       ]
     },
@@ -38,7 +38,7 @@
               "content": [
                 {
                   "_type": "text",
-                  "text": "`definition`: the form, as you query it from the form field."
+                  "text": "`form`: the form, as you query it from the form field. It holds the `definition` of the inputs, the entry and locale it was read from and the `url` of the handler the answers go to."
                 }
               ]
             }
@@ -53,7 +53,7 @@
               "content": [
                 {
                   "_type": "text",
-                  "text": "`action`: a function that sends the answers, usually a server action that calls `cms.forms.submit`. It receives the FormData and returns the result of the handler."
+                  "text": "`action`: sends the answers somewhere else than the handler, for example a server action that does more once they are stored, see Sending answers yourself below. It receives the FormData and returns the result of the handler."
                 }
               ]
             }
@@ -68,7 +68,7 @@
               "content": [
                 {
                   "_type": "text",
-                  "text": "`upload`: a function that asks for a ticket to upload a file, usually a server action that calls `cms.forms.prepareUpload`. Only needed when the form has a file input, see below."
+                  "text": "`upload`: asks somewhere else than the handler for a ticket to upload a file, for example a server action that calls `cms.forms.prepareUpload`."
                 }
               ]
             }
@@ -128,7 +128,7 @@
               "content": [
                 {
                   "_type": "text",
-                  "text": "`locale`: the language that rules on the language test against. A definition you query carries the language of its entry, pass `locale` only to test another one."
+                  "text": "`locale`: the language that rules on the language test against. A form you query carries the language of its entry, pass `locale` only to test another one."
                 }
               ]
             }
@@ -200,7 +200,7 @@
     {
       "_type": "CodeBlock",
       "_id": "3LGaWzvsw6S6vekZXG9qqxP6r4D",
-      "code": "import {Form, type FormProps} from 'alinea/ui/Form'\nimport styles from './FormView.module.css'\n\nconst views = {\n  form: <form className={styles.form} />,\n  row: <div className={styles.row} />,\n  label: <label className={styles.label} />,\n  help: <div className={styles.help} />,\n  error: <p className={styles.error} />,\n  control: <input className={styles.control} />,\n  choice: <label className={styles.choice} />,\n  choiceControl: <input className={styles.choiceControl} />,\n  section: <fieldset className={styles.section} />,\n  legend: <legend className={styles.legend} />,\n  item: <div className={styles.item} />,\n  add: <button className={styles.add} />,\n  remove: <button className={styles.remove} />,\n  submit: <button className={styles.submit} />,\n  confirmation: <p className={styles.confirmation} />\n}\n\ninterface FormViewProps {\n  definition: FormProps['definition']\n  action: FormProps['action']\n  upload: FormProps['upload']\n}\n\nexport function FormView({definition, action, upload}: FormViewProps) {\n  return (\n    <Form\n      definition={definition}\n      views={views}\n      action={action}\n      upload={upload}\n    />\n  )\n}",
+      "code": "import {Form, type FormProps} from 'alinea/ui/Form'\nimport styles from './FormView.module.css'\n\nconst views = {\n  form: <form className={styles.form} />,\n  row: <div className={styles.row} />,\n  label: <label className={styles.label} />,\n  help: <div className={styles.help} />,\n  error: <p className={styles.error} />,\n  control: <input className={styles.control} />,\n  choice: <label className={styles.choice} />,\n  choiceControl: <input className={styles.choiceControl} />,\n  section: <fieldset className={styles.section} />,\n  legend: <legend className={styles.legend} />,\n  item: <div className={styles.item} />,\n  add: <button className={styles.add} />,\n  remove: <button className={styles.remove} />,\n  submit: <button className={styles.submit} />,\n  confirmation: <p className={styles.confirmation} />\n}\n\ninterface FormViewProps {\n  form: FormProps['form']\n}\n\nexport function FormView({form}: FormViewProps) {\n  return <Form form={form} views={views} />\n}",
       "fileName": "FormView.tsx",
       "language": "tsx",
       "compact": false
@@ -737,7 +737,7 @@
               "content": [
                 {
                   "_type": "text",
-                  "text": "A message for the form, for example when a visitor sent too often: it shows above the submit button."
+                  "text": "A message for the form, for example when a visitor sent too often or the browser could not reach the handler: it shows above the submit button."
                 }
               ]
             }
@@ -836,7 +836,7 @@
       "content": [
         {
           "_type": "text",
-          "text": "The messages are listed by code in `FormMessageParams` from `alinea/form`, such as `required`, `invalidEmail`, `tooLong`, `fileTooLarge` and `tooOften`. Codes a language leaves out fall back to English. Next to its `errors`, a result that did not pass has the `codes` of the errors by the name of their input, so a site can show texts of its own. `Form.validate` takes the same `locale` and `messages` options, and `Form.translate(locale, messages)` turns a message into text. `cms.forms.submit` makes a few messages itself, before the answers reach the handler: when `verify` fails or a file could not be uploaded. Pass it the same texts as its `messages` option. `<Form upload>` shows the text of alinea when the browser could not upload a file, the functions of `messages` can't be passed to the browser."
+          "text": "The messages are listed by code in `FormMessageParams` from `alinea/form`, such as `required`, `invalidEmail`, `tooLong`, `fileTooLarge` and `tooOften`. Codes a language leaves out fall back to English. Next to its `errors`, a result that did not pass has the `codes` of the errors by the name of their input, so a site can show texts of its own. `Form.validate` takes the same `locale` and `messages` options, and `Form.translate(locale, messages)` turns a message into text. `<Form>` shows the text of alinea when the browser could not reach the handler (`notSent`) or could not upload a file (`uploadFailed`), the functions of `messages` can't be passed to the browser. With an `action` of your own, `cms.forms.submit` makes a few messages itself, before the answers reach the handler: when its `verify` fails or a file could not be uploaded. Pass it the same texts as its `messages` option."
         }
       ]
     },
@@ -964,9 +964,20 @@
       "content": [
         {
           "_type": "text",
-          "text": "With the `upload` prop, files go from the browser to the handler directly. For each file, `<Form>` asks your action for a ticket, which the handler only gives for a file that fits the input: its accepted types and maximum size. The browser then uploads the file with the ticket, and sends a reference to the upload in place of the file. Problems show under the file input."
+          "text": "Files go from the browser to the handler directly. For each file, `<Form>` asks the handler for a ticket, which it only gives for a file that fits the input: its accepted types and maximum size. The browser then uploads the file with the ticket, to the handler or to the bucket in `forms.files`, and sends a reference to the upload in place of the file. Problems show under the file input."
         }
       ]
+    },
+    {
+      "_type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "_type": "text",
+          "text": "Sending answers yourself"
+        }
+      ],
+      "_anchor": "sending-answers-yourself"
     },
     {
       "_type": "paragraph",
@@ -974,7 +985,49 @@
       "content": [
         {
           "_type": "text",
-          "text": "Without `upload`, files are posted to your server action along with the other answers, and `cms.forms.submit` uploads them from there. Next.js limits what a server action receives to 1 MB by default, so pass `upload` for any form with a file input."
+          "text": "Pass `action` to send the answers somewhere else than the handler, for example a server action that stores them with `cms.forms.submit` and then does more, such as mailing a brochure the visitor asked for. Files are still uploaded from the browser through the handler first, the action receives the token of each upload in place of the file, which `cms.forms.submit` takes as it is."
+        }
+      ]
+    },
+    {
+      "_type": "CodeBlock",
+      "_id": "3MxbZJoPIpvk6NLL7UexiyN5Gra",
+      "code": "'use server'\n\nimport {cms} from '@/cms'\nimport {sendBrochure} from '@/brochure'\nimport {headers} from 'next/headers'\n\nexport async function requestBrochure(\n  entryId: string,\n  locale: string | null,\n  data: FormData\n) {\n  const list = await headers()\n  const result = await cms.forms.submit(entryId, data, {\n    locale,\n    visitor: list.get('x-real-ip') ?? undefined\n  })\n  if (result.ok) await sendBrochure(String(data.get('email')))\n  return result\n}",
+      "fileName": "app/brochure/actions.ts",
+      "language": "tsx",
+      "compact": false
+    },
+    {
+      "_type": "CodeBlock",
+      "_id": "3MxbZG7yV1QcPecr1OhuGHMKlsr",
+      "code": "<Form\n  form={page.inputs}\n  action={requestBrochure.bind(null, page.inputs.entryId, page.inputs.locale)}\n/>",
+      "fileName": "",
+      "language": "tsx",
+      "compact": false
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "`cms.forms.submit` sends your `ALINEA_API_KEY` along, so call it on the server only and set that key where your site runs, see Deploy: Alinea Cloud gives you one, a site that hosts Alinea itself sets its own. During `alinea dev` no key is needed. `cms.forms` is there with the CMS of `alinea/next`. The `visitor`, `verify` and `prepare` options of `forms` only run for answers browsers send to the handler, so an action of your own does such things itself: pass `visitor` and `verify` to `cms.forms.submit`, see "
+        },
+        {
+          "_type": "text",
+          "text": "Storage and security",
+          "marks": [
+            {
+              "_type": "link",
+              "_id": "3MxbZKoTOYuCM13cDXfKmQPIa26",
+              "_link": "entry",
+              "_entry": "3LuGkr9e1G4xeMby22aucMTJ3aI"
+            }
+          ]
+        },
+        {
+          "_type": "text",
+          "text": ". `cms.forms.prepareUpload` gives tickets to upload a file the same way, for an `upload` of your own."
         }
       ]
     }

@@ -33,6 +33,7 @@ export const nl: FormMessages = {
   uploadAgain: 'Upload het bestand opnieuw',
   notVerified: 'Je antwoorden konden niet worden gecontroleerd',
   uploadFailed: 'Het bestand kon niet worden geüpload',
+  notSent: 'Je antwoorden konden niet worden verzonden, probeer het opnieuw',
   checked: 'Ja',
   viewSubmission: 'Bekijk de inzending'
 }

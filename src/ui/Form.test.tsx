@@ -1,5 +1,5 @@
 import {cleanup, fireEvent, render, screen, within} from '#test/react.js'
-import type {FormDefinition} from '#/field/form/FormDefinition.js'
+import type {FormDefinition, QueriedForm} from '#/field/form/FormDefinition.js'
 import {afterEach, expect, test} from 'bun:test'
 import {
   Form,
@@ -8,6 +8,11 @@ import {
 } from './Form.js'
 
 afterEach(cleanup)
+
+/** A form as a query gives it, not read from an entry */
+function queried(definition: FormDefinition): QueriedForm {
+  return {entryId: '', locale: null, definition}
+}
 
 const definition: FormDefinition = [
   {
@@ -70,7 +75,7 @@ function Rating({input, id}: FormInputViewProps) {
 }
 
 test('renders inputs with their label, help and constraints', () => {
-  render(<Form aria-label="Contact" definition={definition} />)
+  render(<Form aria-label="Contact" form={queried(definition)} />)
   const name = screen.getByRole('textbox', {name: 'Name *'})
   expect(name.getAttribute('name')).toBe('name')
   expect(name.getAttribute('maxlength')).toBe('80')
@@ -87,7 +92,7 @@ test('renders inputs with their label, help and constraints', () => {
 
 test('labels can show as placeholders of text inputs', () => {
   render(
-    <Form aria-label="Contact" definition={definition} placeholderLabels />
+    <Form aria-label="Contact" form={queried(definition)} placeholderLabels />
   )
   // The label is still read, it is out of sight
   const name = screen.getByRole('textbox', {name: 'Name *'})
@@ -102,7 +107,7 @@ test('labels can show as placeholders of text inputs', () => {
 test('views restyle parts and replace inputs', () => {
   render(
     <Form
-      definition={definition}
+      form={queried(definition)}
       errors={{name: 'Fill in your name'}}
       views={{
         control: <input className="input" />,
@@ -149,7 +154,7 @@ const signUp: FormDefinition = [
 test('repeatable sections add and remove items', () => {
   render(
     <Form
-      definition={signUp}
+      form={queried(signUp)}
       errors={{'participants.1.name': 'Fill in this field'}}
     />
   )
@@ -209,7 +214,7 @@ test('a hidden input takes its parameter before the rules see it', () => {
   ]
   try {
     const {container} = render(
-      <Form action={async () => ({ok: true})} definition={campaign} />
+      <Form action={async () => ({ok: true})} form={queried(campaign)} />
     )
     expect(container.querySelector('[name=promo]')).not.toBeNull()
     const hidden = container.querySelector<HTMLInputElement>('[name=campaign]')
@@ -238,7 +243,7 @@ test('rules on the language test the language the form was queried in', () => {
     }
   ]
   const shown = (locale?: string) => {
-    const {container} = render(<Form definition={dutch} locale={locale} />)
+    const {container} = render(<Form form={queried(dutch)} locale={locale} />)
     const found = container.querySelector('[name=vat]') !== null
     cleanup()
     return found
@@ -250,7 +255,7 @@ test('rules on the language test the language the form was queried in', () => {
 test('labels replace the texts of the form', () => {
   render(
     <Form
-      definition={signUp}
+      form={queried(signUp)}
       labels={{submit: 'Verzenden', remove: 'Verwijder'}}
     />
   )
@@ -264,7 +269,7 @@ test('labels replace the texts of the form', () => {
 test('text between inputs renders as rich text', () => {
   render(
     <Form
-      definition={[
+      form={queried([
         {
           id: 'note',
           type: 'content',
@@ -293,7 +298,7 @@ test('text between inputs renders as rich text', () => {
             ]
           }
         }
-      ]}
+      ])}
       views={{content: <div className="note" />}}
     />
   )
@@ -328,7 +333,7 @@ test('help and the text of a check render as rich text', () => {
   } as const
   render(
     <Form
-      definition={[
+      form={queried([
         {
           ...check,
           id: 'terms',
@@ -338,7 +343,7 @@ test('help and the text of a check render as rich text', () => {
           help: linked('rules', '/rules')
         },
         {...check, id: 'news', key: 'news', label: 'Newsletter', settings: {}}
-      ]}
+      ])}
     />
   )
   const terms = screen.getByRole('checkbox', {name: 'I agree to the terms *'})
@@ -357,7 +362,7 @@ test('content renders with the view of its type', () => {
   }
   render(
     <Form
-      definition={[
+      form={queried([
         {
           id: 'notice',
           type: 'notice',
@@ -365,7 +370,7 @@ test('content renders with the view of its type', () => {
           control: 'content',
           data: {title: 'Closed on Mondays'}
         }
-      ]}
+      ])}
       views={{notice: Notice}}
     />
   )

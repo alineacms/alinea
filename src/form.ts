@@ -18,7 +18,8 @@ export type {
   FormRepeat,
   FormSectionData,
   FormSectionItem,
-  FormWidth
+  FormWidth,
+  QueriedForm
 } from '#/field/form/FormDefinition.js'
 export {content, input} from '#/field/form/FormInput.js'
 export type {

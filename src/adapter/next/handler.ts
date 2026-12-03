@@ -2,7 +2,7 @@ import {
   databaseStore,
   handleFormRequest,
   isFormRequest,
-  isVisitorUpload
+  isVisitorRequest
 } from '#/backend/FormRequests.js'
 import type {FormsOptions} from '#/core/Forms.js'
 import {
@@ -106,7 +106,7 @@ export function createHandlerWithDatabase(
   ): Promise<Response> {
     const developmentKey = request.headers.get(developmentKeyHeader)
     const trusted = Boolean(context.apiKey) && developmentKey === context.apiKey
-    if (!trusted && !isVisitorUpload(request))
+    if (!trusted && !isVisitorRequest(request))
       return failure(401, 'Invalid development credentials')
     const url = new URL(request.url)
     try {

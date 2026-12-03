@@ -32,6 +32,7 @@ export const fr: FormMessages = {
   uploadAgain: 'Envoyez à nouveau le fichier',
   notVerified: "Vos réponses n'ont pas pu être vérifiées",
   uploadFailed: "Le fichier n'a pas pu être envoyé",
+  notSent: "Vos réponses n'ont pas pu être envoyées, réessayez",
   checked: 'Oui',
   viewSubmission: 'Voir la réponse'
 }

@@ -199,7 +199,7 @@ async function translatedForm(
       locale,
       select: FormEntry.inputs
     })
-    return inputs!.map(item => item.label)
+    return inputs!.definition.map(item => item.label)
   }
 }
 

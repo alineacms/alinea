@@ -35,6 +35,7 @@ export interface FormMessageParams {
   uploadAgain: object
   notVerified: object
   uploadFailed: object
+  notSent: object
   /** A checked check in mails */
   checked: object
   /** The text of `{{submission link}}` in the html of mails */
@@ -91,6 +92,7 @@ export const en: FormMessages = {
   uploadAgain: 'Upload the file again',
   notVerified: 'Your answers could not be verified',
   uploadFailed: 'The file could not be uploaded',
+  notSent: 'Your answers could not be sent, try again',
   checked: 'Yes',
   viewSubmission: 'View the submission'
 }

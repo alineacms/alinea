@@ -5,7 +5,7 @@ import {
   editorPermission,
   handleFormRequest,
   isFormRequest,
-  isVisitorUpload
+  isVisitorRequest
 } from '#/backend/FormRequests.js'
 import {removeFiles} from '#/backend/FormSubmit.js'
 import {hasForm} from '#/backend/FormLoad.js'
@@ -413,10 +413,13 @@ export function createHandler({
           return await cnx.previewUpload(entryId)
       }
 
-      // Visitors upload the files of a form from their browser, the signed
-      // ticket the site asked for is all it takes
-      if (isVisitorUpload(request)) {
+      // Visitors send answers and files of a form from their browser,
+      // without credentials
+      if (isVisitorRequest(request)) {
         if (forwardForms) return await forwardForms(request)
+        // Answers are checked against the form as it is published now
+        if (params.get('action') !== HandleAction.FormUpload)
+          await periodicSync(cnx, cms.config.syncInterval)
         const response = await handleFormRequest(request, formOptions())
         if (response) return response
       }

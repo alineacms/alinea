@@ -1,9 +1,8 @@
 import {cms} from '@/cms'
 import {ExampleView} from '@/ExampleView'
 import {FormView} from '@/FormView'
-import {prepareUpload, submitForm} from '@/submitForm'
 import {Entry} from 'alinea/core'
-import type {FormDefinition} from 'alinea/form'
+import type {QueriedForm} from 'alinea/form'
 import type {Metadata} from 'next'
 import {notFound} from 'next/navigation'
 import {cache} from 'react'
@@ -135,10 +134,7 @@ export default async function Example(props: PageProps) {
     return (
       <FormView
         title={title}
-        locale={page.locale}
-        definition={content.inputs as FormDefinition}
-        action={submitForm.bind(null, page.id)}
-        upload={prepareUpload.bind(null, page.id)}
+        form={content.inputs as QueriedForm}
       />
     )
   return (

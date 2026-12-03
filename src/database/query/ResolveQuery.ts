@@ -247,6 +247,7 @@ function createLinkResolver(
   const loader: LinkResolver = {
     config: context.config,
     locale,
+    entry: {id: entry.id, locale: entry.locale},
     fieldI18n,
     async translations(field) {
       if (!entry.locale) return []

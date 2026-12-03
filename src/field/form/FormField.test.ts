@@ -66,9 +66,11 @@ test('inputs are the row types of the field', () => {
 })
 
 test('the definition names inputs by their key', async () => {
-  const definition = await CoreField.queryValue(inputs, structuredClone(rows), {
-    locale: null
-  } as LinkResolver)
+  const {definition} = await CoreField.queryValue(
+    inputs,
+    structuredClone(rows),
+    {locale: null} as LinkResolver
+  )
   expect(definition).toEqual([
     {
       id: 'about',

@@ -5,12 +5,14 @@
 ### New
 
 - A form builder: editors build forms in the dashboard, sites render them with
-  `<Form>` from `alinea/ui/Form` and editors read the answers in a Submissions tab.
+  `<Form form={page.form} />` from `alinea/ui/Form`, which sends the answers to
+  the handler, and editors read the answers in a Submissions tab.
   See [Forms](https://alineacms.com/docs/forms) to set it up.
 - `createHandler` takes `forms`: the database submissions are kept in, the
   `mailer` of the mails forms send, a bucket for the files visitors upload
   (`files`, made with `formFiles` from `alinea/backend` for S3, R2 or
-  Supabase), rate limits and `onSubmit`.
+  Supabase), rate limits, who a `visitor` is, the `origins` that may send
+  answers, and `verify`, `prepare` and `onSubmit` hooks.
 - `shared` works on the fields of a `Field.object`: they are written into
   every language, its other fields stay those of each language.
 - List fields take `compact` for short rows, eg. the options of a select.

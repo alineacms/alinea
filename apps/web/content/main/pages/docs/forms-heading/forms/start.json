@@ -303,14 +303,14 @@
       "content": [
         {
           "_type": "text",
-          "text": "Querying a form field gives the form definition: a list of the inputs and sections of the published form, with their keys, labels, settings and rules. It is plain data, so a server component can pass it on. Render it with `<Form>` from `alinea/ui/Form`:"
+          "text": "Querying a form field gives the form: its `definition`, a list of the inputs and sections of the published form with their keys, labels, settings and rules, the `entryId` and `locale` of the entry it was read from, and the `url` of your handler, the `handlerUrl` of your config. It is plain data, so a server component can pass it on. Render it with `<Form>` from `alinea/ui/Form`:"
         }
       ]
     },
     {
       "_type": "CodeBlock",
       "_id": "3LZLNRbItvkDvVUfKfy7LkWg9Fl",
-      "code": "import {cms} from '@/cms'\nimport {FormEntry} from '@/schema/FormEntry'\nimport {Query} from 'alinea'\nimport {Form} from 'alinea/ui/Form'\nimport {notFound} from 'next/navigation'\nimport {prepareUpload, submitForm} from './actions'\n\ninterface PageProps {\n  params: Promise<{slug: string}>\n}\n\nexport default async function FormPage({params}: PageProps) {\n  const {slug} = await params\n  const form = await cms.first({\n    type: FormEntry,\n    path: slug,\n    select: {id: Query.id, title: Query.title, inputs: FormEntry.inputs}\n  })\n  if (!form) notFound()\n  return (\n    <main>\n      <h1>{form.title}</h1>\n      <Form\n        definition={form.inputs}\n        action={submitForm.bind(null, form.id)}\n        upload={prepareUpload.bind(null, form.id)}\n      />\n    </main>\n  )\n}",
+      "code": "import {cms} from '@/cms'\nimport {FormEntry} from '@/schema/FormEntry'\nimport {Query} from 'alinea'\nimport {Form} from 'alinea/ui/Form'\nimport {notFound} from 'next/navigation'\n\ninterface PageProps {\n  params: Promise<{slug: string}>\n}\n\nexport default async function FormPage({params}: PageProps) {\n  const {slug} = await params\n  const page = await cms.first({\n    type: FormEntry,\n    path: slug,\n    select: {title: Query.title, inputs: FormEntry.inputs}\n  })\n  if (!page) notFound()\n  return (\n    <main>\n      <h1>{page.title}</h1>\n      <Form form={page.inputs} />\n    </main>\n  )\n}",
       "fileName": "app/forms/[slug]/page.tsx",
       "language": "tsx",
       "compact": false
@@ -321,15 +321,15 @@
       "content": [
         {
           "_type": "text",
-          "text": "The answers go to a server action, which sends them to the handler with `cms.forms.submit`. It sends your `ALINEA_API_KEY` along, so call it on the server only and set that key where your site runs, see Deploy: Alinea Cloud gives you one, a site that hosts Alinea itself sets its own. During `alinea dev` no key is needed. Forms work with the CMS of `alinea/next` for now, `cms.forms` is not there with other frameworks. Pass the `visitor`, for example their IP address, so one visitor can only send a form so often, see Storage and security:"
+          "text": "The browser of the visitor sends the answers to your handler, at the `url` of the form, as a plain form post. There is no server action or API key to set up, and forms work the same with other frameworks than Next.js. The route of your handler needs nothing more than its `GET` and `POST` exports. On Cloudflare, Vercel, Netlify or Fly the handler knows who sends, so one visitor can only send a form so often. On another host, tell it with `forms.visitor`, for example their IP address, see Storage and security:"
         }
       ]
     },
     {
       "_type": "CodeBlock",
-      "_id": "3LUMXB7d0ZGtCkvMY4u5q5Oibhq",
-      "code": "'use server'\n\nimport {cms} from '@/cms'\nimport type {FormUploadFile} from 'alinea/form'\nimport {headers} from 'next/headers'\n\n/** Who sends the form, to limit how often one visitor sends */\nasync function visitor() {\n  // Use a header your host sets, a visitor can send x-forwarded-for\n  // themselves when nothing in front of your site replaces it\n  const list = await headers()\n  const forwarded = list.get('x-forwarded-for')?.split(',')[0]\n  return list.get('x-real-ip') ?? forwarded\n}\n\n/** Sends the answers of a visitor to the form in an entry */\nexport async function submitForm(entryId: string, data: FormData) {\n  return cms.forms.submit(entryId, data, {visitor: await visitor()})\n}\n\n/** A ticket for the browser of the visitor to upload a file with */\nexport async function prepareUpload(entryId: string, file: FormUploadFile) {\n  return cms.forms.prepareUpload(entryId, file, {visitor: await visitor()})\n}",
-      "fileName": "app/forms/[slug]/actions.ts",
+      "_id": "3MxbZI0xSvcSGqH8RrY1TvKI5NG",
+      "code": "import {cms} from '@/cms'\nimport {createHandler} from 'alinea/next'\n\nconst handler = createHandler({\n  cms,\n  forms: {\n    // Who sends, to limit how often one visitor does. Use a header your\n    // host sets, a visitor can send x-forwarded-for themselves when\n    // nothing in front of your site replaces it\n    visitor: request => request.headers.get('x-real-ip')\n  }\n})\n\nexport const GET = handler\nexport const POST = handler",
+      "fileName": "app/(alinea)/api/cms/route.ts",
       "language": "tsx",
       "compact": false
     },
@@ -349,7 +349,23 @@
       "content": [
         {
           "_type": "text",
-          "text": "The `upload` prop is only needed when the form has a file input. With it, the browser asks your action for a signed ticket per file and uploads the file to the handler itself, so files don't pass through your server action. The route of your handler takes those uploads as they are, it needs nothing more than `GET` and `POST`."
+          "text": "A form with a file input uploads its files from the browser too. For each file, `<Form>` asks the handler for a signed ticket, uploads the file with it to the handler or straight to the bucket in `forms.files`, and sends a reference to the upload with the answers. To send the answers somewhere else, for example a server action that does more once they are stored, see "
+        },
+        {
+          "_type": "text",
+          "text": "Rendering on your site",
+          "marks": [
+            {
+              "_type": "link",
+              "_id": "3MxbZFbzxXtyByJPaBQwUwKsG1A",
+              "_link": "entry",
+              "_entry": "3LcYz2xic2qalTclBv16Tl2hMmR"
+            }
+          ]
+        },
+        {
+          "_type": "text",
+          "text": "."
         }
       ]
     },
@@ -359,7 +375,7 @@
       "content": [
         {
           "_type": "text",
-          "text": "When the root of your forms is translated, pass the locale of the page: `cms.forms.submit(entryId, data, {locale})`, and the same option to `cms.forms.prepareUpload`. Without it, the form of the default locale of the root is used. See "
+          "text": "When the root of your forms is translated, query the form in the locale of the page. The queried form carries that locale, so the answers are checked against the form of that language and stored with it. Without a locale, the form of the default locale of the root is used. See "
         },
         {
           "_type": "text",

@@ -16,6 +16,7 @@ export type {
   FormMailAttachment,
   FormMailer,
   FormRateLimit,
+  FormSendEvent,
   FormSubmitEvent,
   FormsOptions,
   FormUploadUrl

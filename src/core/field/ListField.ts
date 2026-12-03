@@ -27,10 +27,12 @@ export interface ListMutator<Row> {
 export class ListFieldBase<
   StoredValue extends ListRow,
   QueryValue,
-  Options extends FieldOptions<Array<unknown>>
+  Options extends FieldOptions<Array<unknown>>,
+  /** What a query gives, the rows unless a field makes something of them */
+  Queried = Array<QueryValue>
 > extends Field<
   Array<StoredValue>,
-  Array<QueryValue>,
+  Queried,
   ListMutator<StoredValue>,
   Options
 > {
@@ -38,14 +40,14 @@ export class ListFieldBase<
     schema: Schema,
     meta: FieldMeta<
       Array<StoredValue>,
-      Array<QueryValue>,
+      Queried,
       ListMutator<StoredValue>,
       Options
     > &
       Pick<
         FieldData<
           Array<StoredValue>,
-          Array<QueryValue>,
+          Queried,
           ListMutator<StoredValue>,
           Options
         >,
@@ -168,7 +170,7 @@ export class ListFieldBase<
           })
         )
         if (customQueryValue) return customQueryValue(rows, loader)
-        return rows as unknown as Array<QueryValue>
+        return rows as unknown as Queried
       }
     })
   }

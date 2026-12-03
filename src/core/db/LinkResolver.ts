@@ -12,6 +12,8 @@ export interface LinkTarget {
 export interface LinkResolver {
   config: Config
   locale: string | null
+  /** The entry being read, the version in its own locale */
+  entry?: {id: string; locale: string | null}
   /** The locales of the root of the entry being read, if it translates fields */
   fieldI18n?: RootI18n
   /**

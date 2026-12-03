@@ -1,13 +1,14 @@
 import type {Database} from 'rado'
 import * as driver from 'rado/driver'
 import {SubmissionStore} from './api/SubmissionStore.js'
-import type {Config} from '#/core/Config.js'
+import {Config} from '#/core/Config.js'
 import type {Submission, SubmissionsApi} from '#/core/Connection.js'
 import {Entry} from '#/core/Entry.js'
 import type {FormsOptions} from '#/core/Forms.js'
 import type {Graph} from '#/core/Graph.js'
 import {ErrorCode, HttpError} from '#/core/HttpError.js'
 import {Permission} from '#/core/Role.js'
+import {translate} from '#/field/form/FormMessages.js'
 import {formSettings} from '#/field/form/FormType.js'
 import {
   fileKey,
@@ -22,20 +23,22 @@ import {
 import {
   parsePrepareRequest,
   prepareUpload,
+  readBody,
   receiveUpload,
   uploadCors
 } from './FormUploads.js'
 import {HandleAction} from './HandleAction.js'
 
+/** The type of the body, without its parameters */
+function mediaType(request: Request): string | undefined {
+  return request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+}
+
 function expectJson(request: Request) {
   // The type itself, a parameter naming it is not enough: browsers send
   // text/plain across sites without asking first
-  const type = request.headers
-    .get('content-type')
-    ?.split(';')[0]
-    .trim()
-    .toLowerCase()
-  if (type !== 'application/json') throw new HttpError(400, 'Expected JSON')
+  if (mediaType(request) !== 'application/json')
+    throw new HttpError(400, 'Expected JSON')
 }
 
 /** The JSON in a parameter, or a 400 for one that is not */
@@ -73,6 +76,8 @@ export function databaseStore(
 /** The actions of the handler that are about forms */
 export const formActions = new Set<string>([
   HandleAction.Submit,
+  HandleAction.FormSend,
+  HandleAction.FormTicket,
   HandleAction.FormUpload,
   HandleAction.FormStatus,
   HandleAction.Submissions,
@@ -85,14 +90,114 @@ export function isFormRequest(request: Request): boolean {
   return action !== null && formActions.has(action)
 }
 
-/** Whether a form request comes from the browser of a visitor */
-export function isVisitorUpload(request: Request): boolean {
-  const action = new URL(request.url).searchParams.get('action')
-  return (
-    action === HandleAction.FormUpload &&
-    request.method === 'POST' &&
-    new URL(request.url).searchParams.has('token')
-  )
+/**
+ * Whether a form request comes from the browser of a visitor, which needs no
+ * credentials: answers, asking to upload a file and the upload itself with
+ * the ticket it got
+ */
+export function isVisitorRequest(request: Request): boolean {
+  if (request.method !== 'POST') return false
+  const params = new URL(request.url).searchParams
+  const action = params.get('action')
+  if (action === HandleAction.FormUpload) return params.has('token')
+  return action === HandleAction.FormSend || action === HandleAction.FormTicket
+}
+
+/**
+ * The most a browser posts with its answers or to ask for a ticket. Files
+ * are uploaded on their own, answers this long are not typed in.
+ */
+const maxPosted = 256 * 1024
+
+/**
+ * The answers a browser posted as a form. Anyone can post here, so the body
+ * is read no further than a form sends.
+ */
+async function postedAnswers(request: Request): Promise<FormData> {
+  if (mediaType(request) !== 'application/x-www-form-urlencoded')
+    throw new HttpError(415, 'Expected the answers of a form')
+  const tooLong = () => new HttpError(413, 'The answers are too long')
+  if (Number(request.headers.get('content-length')) > maxPosted) throw tooLong()
+  const body = await readBody(request, maxPosted)
+  if (!body) throw tooLong()
+  const data = new FormData()
+  for (const [key, value] of new URLSearchParams(
+    new TextDecoder().decode(body)
+  ))
+    data.append(key, value)
+  return data
+}
+
+/** The host of a url, a bare host is taken as https */
+function hostOf(url: string | null | undefined): string | undefined {
+  if (!url) return undefined
+  try {
+    return new URL(url.includes('://') ? url : `https://${url}`).host
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Whether a browser posts from a page of the site: that of the handler, the
+ * `baseUrl` of the config or one of `forms.origins`. Another site can not
+ * use the forms of this one from the browsers of its visitors. Requests not
+ * sent by a browser carry no origin; the limits of the forms hold for them.
+ */
+function fromSite(
+  request: Request,
+  config: Config,
+  forms: FormsOptions,
+  handlerUrl: URL
+): boolean {
+  const origin = request.headers.get('origin')
+  if (origin === null) return true
+  const host = hostOf(origin)
+  if (!host || !origin.includes('://')) return false
+  const hosts = [
+    new URL(request.url).host,
+    request.headers.get('host'),
+    hostOf(request.headers.get('x-forwarded-host')?.split(',')[0].trim()),
+    handlerUrl.host,
+    hostOf(Config.baseUrl(config)),
+    ...(forms.origins ?? []).map(hostOf)
+  ]
+  return hosts.includes(host)
+}
+
+/**
+ * Headers in which hosts pass the address of the visitor. These hosts set
+ * them, a visitor can not send their own.
+ */
+const addressHeaders = [
+  'cf-connecting-ip',
+  'x-vercel-forwarded-for',
+  'x-nf-client-connection-ip',
+  'fly-client-ip'
+]
+
+let warnedUnknown = false
+
+/** Who sends, to limit how often one visitor does, see `forms.visitor` */
+async function visitorOf(
+  request: Request,
+  forms: FormsOptions,
+  dev: boolean | undefined
+): Promise<string | undefined> {
+  if (forms.visitor) return (await forms.visitor(request)) ?? undefined
+  // Elsewhere a visitor can send these headers themselves, and so picks a
+  // limit of their own: as if none was known
+  for (const header of addressHeaders) {
+    const address = request.headers.get(header)?.split(',')[0].trim()
+    if (address) return address
+  }
+  if (!dev && !warnedUnknown) {
+    warnedUnknown = true
+    console.warn(
+      'Alinea forms do not know who sends answers, so one visitor can send as often as they like: set forms.visitor in createHandler'
+    )
+  }
+  return undefined
 }
 
 /** What an editor needs to be allowed for a request about submissions */
@@ -112,6 +217,14 @@ export type FormAccess = 'all' | Array<string | null>
 
 function allows(access: FormAccess, locale: string | null): boolean {
   return access === 'all' || access.includes(locale)
+}
+
+/** The answers as a submission takes them, files left out */
+function answersOf(data: FormData): Array<[string, string]> {
+  const result = Array<[string, string]>()
+  for (const [key, value] of data)
+    if (typeof value === 'string') result.push([key, value])
+  return result
 }
 
 function refuse(): never {
@@ -145,17 +258,10 @@ export interface FormRequestOptions {
  */
 export async function handleFormRequest(
   request: Request,
-  {
-    config,
-    graph,
-    api,
-    forms,
-    secret,
-    handlerUrl,
-    dev,
-    authorize
-  }: FormRequestOptions
+  options: FormRequestOptions
 ): Promise<Response | undefined> {
+  const {config, graph, api, forms, secret, handlerUrl, dev, authorize} =
+    options
   const url = new URL(request.url)
   const action = url.searchParams.get('action')
   const param = (name: string) => {
@@ -165,9 +271,24 @@ export async function handleFormRequest(
   }
 
   // Visitors upload the files of a form from their browser, the signed
-  // ticket the site asked for is all it takes
-  if (isVisitorUpload(request))
+  // ticket they got is all it takes
+  if (action === HandleAction.FormUpload && url.searchParams.has('token'))
     return receiveUpload(request, api, {forms, secret})
+
+  // Answers and tickets to upload, asked by the browser of a visitor
+  if (action === HandleAction.FormSend || action === HandleAction.FormTicket) {
+    if (request.method !== 'POST') return undefined
+    // Refusals are readable across origins too, so the site logs why
+    try {
+      return await answerVisitor(request, action, options)
+    } catch (error) {
+      if (!(error instanceof HttpError)) throw error
+      return Response.json(
+        {success: false, error: error.message},
+        {status: error.code, headers: uploadCors}
+      )
+    }
+  }
 
   // Answers of a form, sent by the server of the site
   if (action === HandleAction.Submit && request.method === 'POST') {
@@ -291,4 +412,62 @@ export async function handleFormRequest(
     }
   }
   return undefined
+}
+
+/** Answers and tickets to upload, asked by the browser of a visitor */
+async function answerVisitor(
+  request: Request,
+  action: HandleAction.FormSend | HandleAction.FormTicket,
+  options: FormRequestOptions
+): Promise<Response> {
+  const {config, graph, api, forms, secret, handlerUrl, dev} = options
+  const url = new URL(request.url)
+  if (!fromSite(request, config, forms, handlerUrl))
+    throw new HttpError(
+      403,
+      'Answers are taken from pages of this site, see forms.origins'
+    )
+  const entryId = url.searchParams.get('entryId')
+  if (!entryId) throw new HttpError(400, 'Missing entryId')
+  const locale = url.searchParams.get('locale')
+  const visitor = await visitorOf(request, forms, dev)
+  const answer = (body: unknown) => Response.json(body, {headers: uploadCors})
+  if (action === HandleAction.FormTicket) {
+    const posted = await postedAnswers(request)
+    const size = Number(posted.get('size'))
+    return answer(
+      await prepareUpload(
+        config,
+        graph,
+        api,
+        parsePrepareRequest({
+          entryId,
+          locale,
+          visitor,
+          input: posted.get('input'),
+          name: posted.get('name'),
+          size: Number.isFinite(size) ? size : undefined,
+          type: posted.get('type')
+        }),
+        {forms, secret, handlerUrl}
+      )
+    )
+  }
+  const data = await postedAnswers(request)
+  const event = {request, entryId, locale, data}
+  if (forms.verify && !(await forms.verify(event)))
+    return answer({
+      ok: false,
+      message: translate(locale, forms.messages)({code: 'notVerified'})
+    })
+  await forms.prepare?.(event)
+  return answer(
+    await submitForm(
+      config,
+      graph,
+      api,
+      {entryId, locale, visitor, data: answersOf(data)},
+      {forms, secret, handlerUrl, dev}
+    )
+  )
 }

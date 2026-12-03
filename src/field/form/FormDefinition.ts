@@ -172,6 +172,24 @@ export function inLocale<Item extends FormItem>(
 /** A form as the site and the server see it, serialisable */
 export type FormDefinition<Type extends string = string> = Array<FormItem<Type>>
 
+/**
+ * A form field as a query gives it: what `<Form>` renders, and where it sends
+ * the answers
+ */
+export interface QueriedForm<Type extends string = string> {
+  /** The id of the entry holding the form */
+  entryId: string
+  /** The locale of the version of the entry it was read from */
+  locale: string | null
+  /**
+   * The handler, which takes the answers and files of visitors, see
+   * `handlerUrl` of the config. Missing when the form was not read from an
+   * entry.
+   */
+  url?: string
+  definition: FormDefinition<Type>
+}
+
 /** The key of an input, its label as a slug until the editor sets one */
 export function inputKey(row: Record<string, unknown>): string {
   if (typeof row.key === 'string' && row.key) return row.key

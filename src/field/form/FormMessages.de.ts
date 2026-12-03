@@ -33,6 +33,8 @@ export const de: FormMessages = {
   uploadAgain: 'Laden Sie die Datei erneut hoch',
   notVerified: 'Ihre Antworten konnten nicht überprüft werden',
   uploadFailed: 'Die Datei konnte nicht hochgeladen werden',
+  notSent:
+    'Ihre Antworten konnten nicht gesendet werden, versuchen Sie es erneut',
   checked: 'Ja',
   viewSubmission: 'Einsendung ansehen'
 }

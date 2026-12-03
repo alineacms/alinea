@@ -426,7 +426,6 @@ const hour = 60 * 60
 type LimitKind = 'submissions' | 'uploads'
 
 /** What a form takes per hour, and one visitor of it */
-const formLimits = {submissions: 500, uploads: 1000}
 const visitorLimits = {submissions: 20, uploads: 50}
 
 /**
@@ -449,7 +448,7 @@ export async function overLimit(
     kind === 'submissions' ? 'submissions' : 'files',
     visitor ?? undefined
   )
-  const perForm = limits[kind] ?? formLimits[kind]
+  const perForm = limits[kind] ?? 0
   if (perForm > 0 && recent.form >= perForm) return {code: 'busy'}
   const perVisitor = limits.perVisitor?.[kind] ?? visitorLimits[kind]
   if (visitor && perVisitor > 0 && recent.visitor >= perVisitor)

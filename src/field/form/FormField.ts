@@ -1,3 +1,4 @@
+import type {Config} from '#/core/Config.js'
 import type {FieldOptions, WithoutLabel} from '#/core/Field.js'
 import {ListFieldBase} from '#/core/field/ListField.js'
 import {ScalarField} from '#/core/field/ScalarField.js'
@@ -19,6 +20,7 @@ import {
   type FormDefinition,
   type FormItem,
   type FormRow,
+  type QueriedForm,
   fixedKeys,
   formDefinition,
   formErrors,
@@ -55,7 +57,8 @@ export interface FormFieldOptions<
 export class FormField<Type extends string = string> extends ListFieldBase<
   FormRow,
   FormItem<Type>,
-  FormFieldOptions<Record<Type, Input>>
+  FormFieldOptions<Record<Type, Input>>,
+  QueriedForm<Type>
 > {}
 
 /** Create a form builder: editors add, configure and order inputs */
@@ -103,13 +106,26 @@ export function form<Inputs extends Record<string, Input>>(
         ? fillForm(inputs, value, await loader.translations(field))
         : value
       // The site renders it in this language without having to say so
-      return inLocale(
+      const definition = inLocale(
         formDefinition(inputs, rows),
         loader.locale
-      ) as FormDefinition<any>
+      ) as FormDefinition<Keys>
+      const {entry} = loader
+      return {
+        entryId: entry?.id ?? '',
+        locale: entry?.locale ?? loader.locale,
+        url: entry ? handlerUrl(loader.config) : undefined,
+        definition
+      }
     }
   })
   return markForm(field)
+}
+
+/** Where browsers send answers, when the config says */
+function handlerUrl(config: Config | undefined): string | undefined {
+  const url = config?.handlerUrl
+  return typeof url === 'string' && url.trim() ? url : undefined
 }
 
 /** The form field of a type and its key, an entry holds one form */
