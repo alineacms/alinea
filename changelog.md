@@ -6,8 +6,7 @@
 
 - A form builder: editors build forms in the dashboard, sites render them with
   `<Form form={page.form} />` from `alinea/ui/Form`, which sends the answers to
-  the handler, and editors read the answers in a Submissions tab. In the
-  preview of the dashboard a form shows it is a preview and sends nothing.
+  the handler, and editors read the answers in a Submissions tab.
   See [Forms](https://alineacms.com/docs/forms) to set it up.
 - `createHandler` takes `forms`: the database submissions are kept in, the
   `mailer` of the mails forms send, a bucket for the files visitors upload

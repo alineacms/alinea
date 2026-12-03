@@ -36,8 +36,6 @@ export interface FormMessageParams {
   notVerified: object
   uploadFailed: object
   notSent: object
-  /** Above a form in the preview of the dashboard */
-  preview: object
   /** A checked check in mails */
   checked: object
   /** The text of `{{submission link}}` in the html of mails */
@@ -95,7 +93,6 @@ export const en: FormMessages = {
   notVerified: 'Your answers could not be verified',
   uploadFailed: 'The file could not be uploaded',
   notSent: 'Your answers could not be sent, try again',
-  preview: 'This is a preview: answers to this form are not sent',
   checked: 'Yes',
   viewSubmission: 'View the submission'
 }

@@ -238,7 +238,6 @@ interface ProjectedRow {
 }
 
 function createLinkResolver(
-  status: Status,
   locale: string | null,
   context: EntryQueryContext,
   links: LinkLoader,
@@ -247,7 +246,6 @@ function createLinkResolver(
 ): LinkResolver {
   const loader: LinkResolver = {
     config: context.config,
-    status,
     locale,
     entry: {id: entry.id, locale: entry.locale},
     fieldI18n,
@@ -351,7 +349,6 @@ async function projectRow(
     projected.root
   )
   const loader = createLinkResolver(
-    status,
     locale,
     context,
     links,

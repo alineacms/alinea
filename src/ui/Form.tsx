@@ -2,7 +2,6 @@
 
 import {type FormState, formState} from '#/field/form/FormConditions.js'
 import {formPage, formSpam} from '#/field/form/FormSpam.js'
-import {translate} from '#/field/form/FormMessages.js'
 import type {PrepareUploadResult} from '#/core/Connection.js'
 import {
   type FormUploadFile,
@@ -38,8 +37,7 @@ import {
   useEffect,
   useMemo,
   useRef,
-  useState,
-  useSyncExternalStore
+  useState
 } from 'react'
 import type {TextDoc} from '#/core/TextDoc.js'
 import {RichText} from './RichText.js'
@@ -63,7 +61,6 @@ export type FormRole =
   | 'submit'
   | 'confirmation'
   | 'content'
-  | 'preview'
 
 /** The texts `<Form>` adds itself, for sites in other languages */
 export interface FormLabels {
@@ -75,11 +72,6 @@ export interface FormLabels {
   add: string
   /** Removes an item of a repeatable section */
   remove: string
-  /**
-   * Shown above the form in the preview of the dashboard, where answers are
-   * not sent. In the language of the form by default.
-   */
-  preview?: string
 }
 
 const defaultLabels: FormLabels = {
@@ -200,29 +192,15 @@ export function Form({
     [labelsProp]
   )
   const defined = form.definition
-  // The preview shows drafts, the handler takes answers to the published
-  // form only. Editors who browse the site with draft mode still on send
-  // them: the preview of the dashboard is the page in a frame.
-  const inFrame = useSyncExternalStore(subscribeToFrame, isInFrame, notInFrame)
-  const preview = form.preview && inFrame
-  const previewText =
-    labels.preview || translate(locale ?? form.locale)({code: 'preview'})
-  async function notSent(): Promise<{ok: false; message: string}> {
-    return {ok: false, message: previewText}
-  }
   const sendsToHandler = Boolean(form.url && form.entryId)
-  const action: ((data: FormData) => Promise<FormResult>) | undefined = preview
-    ? notSent
-    : (actionProp ??
-      (sendsToHandler
-        ? (data: FormData) => sendAnswers(form, data)
-        : undefined))
-  const upload = preview
-    ? notSent
-    : (uploadProp ??
-      (sendsToHandler
-        ? (file: FormUploadFile) => requestUpload(form, file)
-        : undefined))
+  const action =
+    actionProp ??
+    (sendsToHandler ? (data: FormData) => sendAnswers(form, data) : undefined)
+  const upload =
+    uploadProp ??
+    (sendsToHandler
+      ? (file: FormUploadFile) => requestUpload(form, file)
+      : undefined)
   // Hidden inputs can take a parameter of the address of the page, which
   // the server rendering the form does not see
   const [address, setAddress] = useState<Record<string, string>>({})
@@ -369,8 +347,6 @@ export function Form({
         aria-hidden
         style={hidden}
       />,
-      preview &&
-        part(views.preview, 'p', {key: 'preview', role: 'status'}, previewText),
       <input
         key="shown"
         type="hidden"
@@ -396,20 +372,6 @@ export function Form({
       )
     ]
   )
-}
-
-/** The frame a page is shown in does not change */
-function subscribeToFrame() {
-  return () => {}
-}
-
-function isInFrame() {
-  return window.self !== window.top
-}
-
-/** The server can not tell, it renders the page as if it is not */
-function notInFrame() {
-  return false
 }
 
 /** The definition with the initial values of inputs replaced */
