@@ -13,7 +13,7 @@ test('form types take tabs of their own after the Form tab', () => {
   })
   const fields = Object.keys(Type.fields(FormPage))
   expect(fields).toContain('intro')
-  expect(fields.indexOf('intro')).toBeGreaterThan(fields.indexOf('inputs'))
+  expect(fields.indexOf('intro')).toBeGreaterThan(fields.indexOf('form'))
   expect(fields.indexOf('intro')).toBeLessThan(fields.indexOf('formSettings'))
 })
 

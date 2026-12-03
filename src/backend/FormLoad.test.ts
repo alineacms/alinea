@@ -37,11 +37,11 @@ test('a shared form loads with the texts of another language', async () => {
   const input = {_id: 'name', _index: 'a0', _type: 'text', key: 'name'}
   const versions = {
     en: {
-      inputs: [{...input, label: 'Name'}],
+      form: [{...input, label: 'Name'}],
       formSettings: {mails: [mail('Hello', 'Hi')]}
     },
     nl: {
-      inputs: [{...input, label: ''}],
+      form: [{...input, label: ''}],
       formSettings: {mails: [mail('Hallo', '')]}
     }
   }
@@ -96,7 +96,7 @@ test('a form asked for without a locale is that of the default locale', async ()
         type: 'FormEntry',
         workspace: 'main',
         root: 'forms',
-        data: {title: locale, path: `form-${locale}`, inputs: []}
+        data: {title: locale, path: `form-${locale}`, form: []}
       }
     ])
   const load = (locale?: string) =>

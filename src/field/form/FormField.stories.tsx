@@ -187,7 +187,7 @@ export function Notifications() {
         Type.withInitialValue(requestForm, {
           title: 'Service request',
           path: 'service-request',
-          inputs: rows,
+          form: rows,
           formSettings: {mails}
         }) as object
       ),

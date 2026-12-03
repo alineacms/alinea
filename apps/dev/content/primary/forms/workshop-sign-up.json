@@ -6,7 +6,7 @@
   "_root": "forms",
   "title": "Workshop sign-up",
   "path": "workshop-sign-up",
-  "inputs": [
+  "form": [
     {
       "_id": "workshop-participant",
       "_index": "a0",

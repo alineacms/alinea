@@ -6,7 +6,7 @@
   "_root": "forms",
   "title": "Contact",
   "path": "contact",
-  "inputs": [
+  "form": [
     {
       "_id": "contact-name",
       "_index": "a0",

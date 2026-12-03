@@ -197,7 +197,7 @@ test('bots see the message of the form like people do', async () => {
     form: ServiceForm,
     set: {
       title: 'Request',
-      inputs: rows,
+      form: rows,
       formSettings: {after: 'message', message: 'Thanks!'}
     }
   })
@@ -270,7 +270,7 @@ test('mails go out through the mailer and are noted on the submission', async ()
     set: {
       title: 'Request',
       path: 'request',
-      inputs: rows,
+      form: rows,
       formSettings: {
         after: 'message',
         message: 'Thanks!',
@@ -364,7 +364,7 @@ test('the page is kept without its query, onSubmit hears of it', async () => {
 test('submissions of a form with a retention expire', async () => {
   const {entryId, store, submit} = await setup({
     form: ServiceForm,
-    set: {title: 'Request', inputs: rows, formSettings: {keep: '30'}}
+    set: {title: 'Request', form: rows, formSettings: {keep: '30'}}
   })
   await submit({name: 'Ann', email: 'ann@example.com'})
   expect((await store.listSubmissions(entryId)).total).toBe(1)
@@ -445,7 +445,7 @@ test('a form closes once it took its most submissions', async () => {
     form: ServiceForm,
     set: {
       title: 'Waiting list',
-      inputs: rows,
+      form: rows,
       formSettings: {limit: 1, full: 'It is full'}
     }
   })
@@ -497,7 +497,7 @@ test('answers sent at the same time pass the checks one at a time', async () => 
   expect(both.map(result => result.body.ok).sort()).toEqual([false, true])
   const full = await setup({
     form: ServiceForm,
-    set: {title: 'Waiting list', inputs: rows, formSettings: {limit: 1}}
+    set: {title: 'Waiting list', form: rows, formSettings: {limit: 1}}
   })
   const sent = await Promise.all([
     full.submit(ann),
@@ -536,7 +536,7 @@ test('answers that were kept are sent, also when what follows fails', async () =
     form: ServiceForm,
     set: {
       title: 'Request',
-      inputs: rows,
+      form: rows,
       formSettings: {
         message: 'Thanks!',
         mails: [
@@ -628,7 +628,7 @@ test('a form goes to the page in its own language', async () => {
   const {db, submit} = await setup({
     form: ServiceForm,
     locale: 'nl',
-    set: {title: 'Aanvraag', inputs: rows, formSettings: {after: 'page'}}
+    set: {title: 'Aanvraag', form: rows, formSettings: {after: 'page'}}
   })
   for (const locale of ['en', 'nl'])
     await db.create({
@@ -753,7 +753,7 @@ test('rules on the language follow the language of the form', async () => {
       locale,
       set: {
         title: 'Request',
-        inputs: [
+        form: [
           ...rows,
           {
             _id: 'vat',
@@ -820,7 +820,7 @@ test('a mail links to the submission and attaches its files', async () => {
     form: ServiceForm,
     set: {
       title: 'Request',
-      inputs: [...rows, file('a', 'a2', 'Shot'), file('b', 'a3', 'Other')],
+      form: [...rows, file('a', 'a2', 'Shot'), file('b', 'a3', 'Other')],
       formSettings: {
         mails: [
           {...mail, _id: 'desk', name: 'Desk', attach: true},

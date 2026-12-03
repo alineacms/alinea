@@ -93,7 +93,8 @@ export interface FormTypeFields<
 > extends FormNotificationFields {
   title: ReturnType<typeof text>
   path: ReturnType<typeof path>
-  inputs: FormField<Type>
+  /** The form editors build, which a query gives as a `QueriedForm` */
+  form: FormField<Type>
 }
 
 /** The metadata of a form that is a page, made with `seo` or `details` */
@@ -417,7 +418,7 @@ export function formType<
     title: text('Title', {required: true, width: 0.5}),
     path: path('Path', {required: true, width: 0.5}),
     ...fields,
-    inputs: inputsField
+    form: inputsField
   }
   const page =
     seo || details

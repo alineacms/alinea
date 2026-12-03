@@ -134,7 +134,7 @@ export default async function Example(props: PageProps) {
     return (
       <FormView
         title={title}
-        form={content.inputs as QueriedForm}
+        form={content.form as QueriedForm}
       />
     )
   return (

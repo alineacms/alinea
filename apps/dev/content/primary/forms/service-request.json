@@ -6,7 +6,7 @@
   "_root": "forms",
   "title": "Service request",
   "path": "service-request",
-  "inputs": [
+  "form": [
     {
       "_id": "service-about",
       "_index": "a0",

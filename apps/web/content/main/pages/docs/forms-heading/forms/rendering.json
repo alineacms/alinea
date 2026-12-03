@@ -1000,7 +1000,7 @@
     {
       "_type": "CodeBlock",
       "_id": "3MxbZG7yV1QcPecr1OhuGHMKlsr",
-      "code": "<Form\n  form={page.inputs}\n  action={requestBrochure.bind(null, page.inputs.entryId, page.inputs.locale)}\n/>",
+      "code": "<Form\n  form={page.form}\n  action={requestBrochure.bind(null, page.form.entryId, page.form.locale)}\n/>",
       "fileName": "",
       "language": "tsx",
       "compact": false

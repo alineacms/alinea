@@ -153,7 +153,7 @@
       "content": [
         {
           "_type": "text",
-          "text": "Pass `fields` to add fields of your own to the Form tab, next to the title and path, for example an introduction you show above the form. Other options work as they do for any type, such as `icon`."
+          "text": "The form editors build is the `form` field of the entry: select `FormEntry.form` and pass it to `<Form form={...} />`. Pass `fields` to add fields of your own to the Form tab, next to the title and path, for example an introduction you show above the form. Other options work as they do for any type, such as `icon`."
         }
       ]
     },
@@ -310,7 +310,7 @@
     {
       "_type": "CodeBlock",
       "_id": "3LZLNRbItvkDvVUfKfy7LkWg9Fl",
-      "code": "import {cms} from '@/cms'\nimport {FormEntry} from '@/schema/FormEntry'\nimport {Query} from 'alinea'\nimport {Form} from 'alinea/ui/Form'\nimport {notFound} from 'next/navigation'\n\ninterface PageProps {\n  params: Promise<{slug: string}>\n}\n\nexport default async function FormPage({params}: PageProps) {\n  const {slug} = await params\n  const page = await cms.first({\n    type: FormEntry,\n    path: slug,\n    select: {title: Query.title, inputs: FormEntry.inputs}\n  })\n  if (!page) notFound()\n  return (\n    <main>\n      <h1>{page.title}</h1>\n      <Form form={page.inputs} />\n    </main>\n  )\n}",
+      "code": "import {cms} from '@/cms'\nimport {FormEntry} from '@/schema/FormEntry'\nimport {Query} from 'alinea'\nimport {Form} from 'alinea/ui/Form'\nimport {notFound} from 'next/navigation'\n\ninterface PageProps {\n  params: Promise<{slug: string}>\n}\n\nexport default async function FormPage({params}: PageProps) {\n  const {slug} = await params\n  const page = await cms.first({\n    type: FormEntry,\n    path: slug,\n    select: {title: Query.title, form: FormEntry.form}\n  })\n  if (!page) notFound()\n  return (\n    <main>\n      <h1>{page.title}</h1>\n      <Form form={page.form} />\n    </main>\n  )\n}",
       "fileName": "app/forms/[slug]/page.tsx",
       "language": "tsx",
       "compact": false

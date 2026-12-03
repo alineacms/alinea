@@ -746,7 +746,7 @@
     {
       "_type": "CodeBlock",
       "_id": "3MgzyXWYQFI0ehIN6k3uw5VZHzd",
-      "code": "const status = await cms.forms.status(page.inputs.entryId, {\n  locale: page.inputs.locale\n})\nif (!status.open) return <p>{status.message}</p>\nreturn <SiteForm form={page.inputs} />",
+      "code": "const status = await cms.forms.status(page.form.entryId, {\n  locale: page.form.locale\n})\nif (!status.open) return <p>{status.message}</p>\nreturn <SiteForm form={page.form} />",
       "fileName": "",
       "language": "tsx",
       "compact": false

@@ -6,7 +6,7 @@
   "_root": "forms",
   "title": "Open day",
   "path": "open-day",
-  "inputs": [
+  "form": [
     {
       "_id": "openday-name",
       "_index": "a0",

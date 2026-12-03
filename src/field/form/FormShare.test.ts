@@ -95,7 +95,7 @@ test('saving a shared form writes its structure into the other languages', async
       id: 'form',
       locale: 'en',
       ...base,
-      data: {title: 'Sign up', path: 'sign-up', inputs: english}
+      data: {title: 'Sign up', path: 'sign-up', form: english}
     }
   ])
   await db.mutate([
@@ -104,7 +104,7 @@ test('saving a shared form writes its structure into the other languages', async
       id: 'form',
       locale: 'nl',
       ...base,
-      data: {title: 'Inschrijven', path: 'inschrijven', inputs: dutch}
+      data: {title: 'Inschrijven', path: 'inschrijven', form: dutch}
     }
   ])
   await db.mutate([
@@ -114,7 +114,7 @@ test('saving a shared form writes its structure into the other languages', async
       locale: 'en',
       status: 'published',
       set: {
-        inputs: [
+        form: [
           ...english,
           {
             _id: 'mail',
@@ -127,12 +127,12 @@ test('saving a shared form writes its structure into the other languages', async
       }
     }
   ])
-  const inputs = (await db.first({
+  const data = (await db.first({
     id: 'form',
     locale: 'nl',
     select: Entry.data
-  })) as {inputs: Array<Record<string, unknown>>}
-  expect(inputs.inputs.map(row => [row._id, row.label])).toEqual([
+  })) as {form: Array<Record<string, unknown>>}
+  expect(data.form.map(row => [row._id, row.label])).toEqual([
     ['name', 'Naam'],
     ['room', 'Kot'],
     ['mail', undefined]
@@ -190,14 +190,14 @@ async function translatedForm(
         type: 'FormEntry',
         workspace: 'main',
         root: 'forms',
-        data: {title: 'Form', path: `form-${locale}`, inputs}
+        data: {title: 'Form', path: `form-${locale}`, form: inputs}
       }
     ])
   return async (locale: string) => {
     const inputs = await db.first({
       id: 'form',
       locale,
-      select: FormEntry.inputs
+      select: FormEntry.form
     })
     return inputs!.definition.map(item => item.label)
   }
