@@ -187,6 +187,11 @@ export interface QueriedForm<Type extends string = string> {
    * entry.
    */
   url?: string
+  /**
+   * Read with the drafts of a preview. The handler takes answers to the
+   * published form only, so `<Form>` sends none from the preview.
+   */
+  preview?: boolean
   definition: FormDefinition<Type>
 }
 

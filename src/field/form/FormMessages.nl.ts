@@ -34,6 +34,8 @@ export const nl: FormMessages = {
   notVerified: 'Je antwoorden konden niet worden gecontroleerd',
   uploadFailed: 'Het bestand kon niet worden geüpload',
   notSent: 'Je antwoorden konden niet worden verzonden, probeer het opnieuw',
+  preview:
+    'Je bekijkt een voorbeeld: antwoorden op dit formulier worden niet verzonden',
   checked: 'Ja',
   viewSubmission: 'Bekijk de inzending'
 }

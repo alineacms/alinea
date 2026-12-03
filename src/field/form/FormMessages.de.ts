@@ -35,6 +35,8 @@ export const de: FormMessages = {
   uploadFailed: 'Die Datei konnte nicht hochgeladen werden',
   notSent:
     'Ihre Antworten konnten nicht gesendet werden, versuchen Sie es erneut',
+  preview:
+    'Dies ist eine Vorschau: Antworten auf dieses Formular werden nicht gesendet',
   checked: 'Ja',
   viewSubmission: 'Einsendung ansehen'
 }

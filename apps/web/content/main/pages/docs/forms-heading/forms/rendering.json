@@ -143,7 +143,7 @@
               "content": [
                 {
                   "_type": "text",
-                  "text": "`labels`: the texts `<Form>` adds itself, for sites in another language: `submit` (`Send`), `confirmation` (`Thank you, your answers were sent.`, when editors set no message), `add` (`Add another`, for a repeatable section without a text of its own) and `remove` (`Remove`). For example `labels={{submit: 'Verzenden'}}`."
+                  "text": "`labels`: the texts `<Form>` adds itself, for sites in another language: `submit` (`Send`), `confirmation` (`Thank you, your answers were sent.`, when editors set no message), `add` (`Add another`, for a repeatable section without a text of its own), `remove` (`Remove`) and `preview` (the notice in the preview, see below, in the language of the form by default). For example `labels={{submit: 'Verzenden'}}`."
                 }
               ]
             }
@@ -423,6 +423,21 @@
                 {
                   "_type": "text",
                   "text": "`confirmation`: what replaces the form once it is sent."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "`preview`: the notice above the form in the preview of the dashboard, see In the preview."
                 }
               ]
             }
@@ -965,6 +980,27 @@
         {
           "_type": "text",
           "text": "Files go from the browser to the handler directly. For each file, `<Form>` asks the handler for a ticket, which it only gives for a file that fits the input: its accepted types and maximum size. The browser then uploads the file with the ticket, to the handler or to the bucket in `forms.files`, and sends a reference to the upload in place of the file. Problems show under the file input."
+        }
+      ]
+    },
+    {
+      "_type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "_type": "text",
+          "text": "In the preview"
+        }
+      ],
+      "_anchor": "in-the-preview"
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "The preview of the dashboard shows drafts, and the handler takes answers to the published form only. A form you query in draft mode knows it is a preview: in the preview of the dashboard, `<Form>` shows a notice above it and sends nothing, also not to an `action` of your own. Editors who browse the site in another tab with draft mode still on send answers as visitors do. Style the notice with the `preview` view and change its text with the `preview` label."
         }
       ]
     },

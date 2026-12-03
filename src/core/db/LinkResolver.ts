@@ -1,4 +1,4 @@
-import type {InferProjection, Projection} from '#/core/Graph.js'
+import type {InferProjection, Projection, Status} from '#/core/Graph.js'
 import type {Config} from '#/core/Config.js'
 import type {Field} from '#/core/Field.js'
 import type {RootI18n} from '#/core/Root.js'
@@ -12,6 +12,8 @@ export interface LinkTarget {
 export interface LinkResolver {
   config: Config
   locale: string | null
+  /** What the query reads, eg. `preview` for drafts in draft mode */
+  status?: Status
   /** The entry being read, the version in its own locale */
   entry?: {id: string; locale: string | null}
   /** The locales of the root of the entry being read, if it translates fields */

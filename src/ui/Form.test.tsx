@@ -378,3 +378,31 @@ test('content renders with the view of its type', () => {
     'Closed on Mondays'
   )
 })
+
+test('a form read in the preview of the dashboard sends nothing', async () => {
+  const sent = Array<FormData>()
+  const form: QueriedForm = {...queried(definition), preview: true}
+  const action = async (data: FormData) => {
+    sent.push(data)
+    return {ok: true as const}
+  }
+  // The preview of the dashboard is the page in a frame
+  const top = Object.getOwnPropertyDescriptor(window, 'top')
+  Object.defineProperty(window, 'top', {value: {}, configurable: true})
+  try {
+    render(<Form action={action} form={form} noValidate />)
+    expect(screen.getAllByRole('status')[0].textContent).toBe(
+      'This is a preview: answers to this form are not sent'
+    )
+    fireEvent.submit(screen.getByRole('button', {name: 'Send'}))
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(sent).toEqual([])
+  } finally {
+    if (top) Object.defineProperty(window, 'top', top)
+    else delete (window as {top?: unknown}).top
+  }
+  cleanup()
+  // Editors browsing the site with draft mode still on do send
+  render(<Form action={action} form={form} noValidate />)
+  expect(screen.queryByRole('status')).toBeNull()
+})

@@ -33,6 +33,8 @@ export const fr: FormMessages = {
   notVerified: "Vos réponses n'ont pas pu être vérifiées",
   uploadFailed: "Le fichier n'a pas pu être envoyé",
   notSent: "Vos réponses n'ont pas pu être envoyées, réessayez",
+  preview:
+    'Ceci est un aperçu : les réponses à ce formulaire ne sont pas envoyées',
   checked: 'Oui',
   viewSubmission: 'Voir la réponse'
 }

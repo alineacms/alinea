@@ -1,5 +1,6 @@
 import type {Config} from '#/core/Config.js'
 import type {FieldOptions, WithoutLabel} from '#/core/Field.js'
+import type {Status} from '#/core/Graph.js'
 import {ListFieldBase} from '#/core/field/ListField.js'
 import {ScalarField} from '#/core/field/ScalarField.js'
 import type {Schema} from '#/core/Schema.js'
@@ -115,11 +116,17 @@ export function form<Inputs extends Record<string, Input>>(
         entryId: entry?.id ?? '',
         locale: entry?.locale ?? loader.locale,
         url: entry ? handlerUrl(loader.config) : undefined,
+        ...(isPreview(loader.status) && {preview: true}),
         definition
       }
     }
   })
   return markForm(field)
+}
+
+/** Whether a query reads drafts, as a preview does */
+function isPreview(status: Status | undefined): boolean {
+  return status === 'preview' || status === 'preferDraft' || status === 'draft'
 }
 
 /** Where browsers send answers, when the config says */

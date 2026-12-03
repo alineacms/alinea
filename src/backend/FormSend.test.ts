@@ -108,6 +108,20 @@ test('a queried form says where its answers go', async () => {
   ])
 })
 
+test('a form read with drafts is a preview', async () => {
+  const {form} = await setup()
+  expect(form.preview).toBeUndefined()
+  const cms = createCMS({schema: {Contact}, workspaces: {main}})
+  const db = new LocalDB(cms.config)
+  await db.create({type: Contact, set: {title: 'Contact', inputs: rows}})
+  const previewed = await db.first({
+    type: Contact,
+    select: Contact.inputs,
+    status: 'preview'
+  })
+  expect(previewed?.preview).toBeTrue()
+})
+
 test('a browser sends answers and files without credentials', async () => {
   const {form, send, stored, requests} = await setup()
   const ticket = await requestUpload(form, {
