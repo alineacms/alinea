@@ -22,14 +22,16 @@ export {
 } from './MetadataAliases.js'
 export * from './MetadataAudit.js'
 
+export interface MetadataOpenGraphFields {
+  image: ImageField
+  title: TextField
+  description: TextField
+}
+
 export interface MetadataSeoFields {
   title: TextField
   description: TextField
-  openGraph: ObjectField<{
-    image: ImageField
-    title: TextField
-    description: TextField
-  }>
+  openGraph: ObjectField<MetadataOpenGraphFields> & MetadataOpenGraphFields
 }
 
 export interface MetadataFields
