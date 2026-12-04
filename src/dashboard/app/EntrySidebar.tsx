@@ -428,20 +428,24 @@ function getVersionStatusIcon(status: EntrySidebarVersionStatus) {
 }
 
 function getRevisionKind(revision: Revision): EntrySidebarRevisionKind {
-  const description = revision.description?.toLowerCase() ?? ''
-  if (description.includes('unpublish')) {
-    return {icon: getVersionStatusIcon('unpublished'), status: 'unpublished'}
+  const status = revisionStatus(revision.description)
+  const icon =
+    status === 'none' ? IcOutlineDrafts : getVersionStatusIcon(status)
+  return {icon, status}
+}
+
+// Commit messages start with the operation, eg. "(publish) Title"
+export function revisionStatus(description = ''): EntrySidebarVersionStatus {
+  switch (/^\((\w+)\)/.exec(description)?.[1]) {
+    case 'publish':
+      return 'published'
+    case 'unpublish':
+      return 'unpublished'
+    case 'archive':
+      return 'archived'
+    default:
+      return 'none'
   }
-  if (description.includes('archive')) {
-    return {icon: getVersionStatusIcon('archived'), status: 'archived'}
-  }
-  if (description.includes('draft')) {
-    return {icon: getVersionStatusIcon('draft'), status: 'draft'}
-  }
-  if (description.includes('publish')) {
-    return {icon: getVersionStatusIcon('published'), status: 'published'}
-  }
-  return {icon: IcOutlineDrafts, status: 'none'}
 }
 
 function formatStatus(status: EntryStatus) {
