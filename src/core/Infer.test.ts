@@ -143,3 +143,12 @@ test('a type with the document tabs infers like a document', () => {
   expectTypeOf<Page['metadata']['title']>().toEqualTypeOf<string>()
   expectTypeOf<Page>().toEqualTypeOf<Infer.Entry<typeof Document>>()
 })
+
+test('the document tabs written inline without options infer', () => {
+  const Page = Config.type('Page', {
+    fields: Config.document.fields(),
+    tabs: {seo: Config.document.seo(), details: Config.document.details()}
+  })
+  type Page = Infer.Entry<typeof Page>
+  expectTypeOf<Page['metadata']['title']>().toEqualTypeOf<string>()
+})
