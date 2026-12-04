@@ -51,6 +51,14 @@ export interface DocumentDetailsOptions<Fields> {
   fields?: Fields
 }
 
+/** The title and path of a document */
+function documentFields(): {title: TextField; path: PathField} {
+  return {
+    title: text('Title', {required: true, width: 0.5}),
+    path: createPath('Path', {required: true, width: 0.5})
+  }
+}
+
 /** The SEO tab of a document, with the metadata field and its previews */
 function seoTab<Fields extends FieldsDefinition = {}>({
   fields = {} as Fields,
@@ -98,11 +106,7 @@ export function document<
   // TabFields can't resolve generic tabs, the cast restates the result
   const result: Type = type(label, {
     ...config,
-    fields: {
-      title: text('Title', {required: true, width: 0.5}),
-      path: createPath('Path', {required: true, width: 0.5}),
-      ...fields
-    },
+    fields: {...document.fields(), ...fields},
     tabs: {
       seo: document.seo({fields: seo}),
       details: document.details({fields: details}),
@@ -112,6 +116,7 @@ export function document<
   return result as Type<Document & Fields & Seo & Details & TabFields<Tabs>>
 }
 
+document.fields = documentFields
 document.seo = seoTab
 document.details = detailsTab
 

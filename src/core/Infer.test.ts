@@ -128,7 +128,7 @@ test('a tab without fields written inline adds no index signature', () => {
 
 test('a type with the document tabs infers like a document', () => {
   const Page = Config.type('Page', {
-    fields: {title: Field.text('Title'), path: Field.path('Path')},
+    fields: Config.document.fields(),
     tabs: {
       seo: Config.document.seo({fields: {keywords: Field.text('Keywords')}}),
       details: Config.document.details()

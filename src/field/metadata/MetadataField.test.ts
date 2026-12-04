@@ -2,7 +2,6 @@ import {document, isDocument} from '#/core/Document.js'
 import {Type, type} from '#/core/Type.js'
 import {Field} from '#/core/Field.js'
 import {check} from '#/field/check.js'
-import {path} from '#/field/path.js'
 import {text} from '#/field/text.js'
 import {suite} from '@alinea/suite'
 import {
@@ -264,7 +263,7 @@ test('a document is a type with the document tabs', () => {
   const fields = {body: text('Body')}
   const Shorthand = document('Page', {fields, seo: {brand: check('Brand')}})
   const Page = type('Page', {
-    fields: {title: text('Title'), path: path('Path'), ...fields},
+    fields: {...document.fields(), ...fields},
     tabs: {
       seo: document.seo({fields: {brand: check('Brand')}}),
       details: document.details()

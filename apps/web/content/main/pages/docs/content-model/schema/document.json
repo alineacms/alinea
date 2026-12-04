@@ -267,14 +267,14 @@
       "content": [
         {
           "_type": "text",
-          "text": "`Config.document` is shorthand for `Config.type` with two tabs, `Config.document.seo()` and `Config.document.details()`. Write the type out to change what the shorthand doesn't offer. Both tabs take extra `fields`, and `seo` takes options for the built-in SEO `title` and `description` fields, the same options as a text field. Here the site appends the brand to every title, so editors who type it themselves are told:"
+          "text": "`Config.document` is shorthand for `Config.type` with its title and path from `Config.document.fields()` and two tabs, `Config.document.seo()` and `Config.document.details()`. Write the type out to change what the shorthand doesn't offer. Both tabs take extra `fields`, and `seo` takes options for the built-in SEO `title` and `description` fields, the same options as a text field. Here the site appends the brand to every title, so editors who type it themselves are told:"
         }
       ]
     },
     {
       "_type": "CodeBlock",
       "_id": "3N0Sd2RqeXQcOyDBySKUzB33ahi",
-      "code": "import {Config, Field} from 'alinea'\n\nexport const Page = Config.type('Page', {\n  fields: {\n    title: Field.text('Title', {required: true, width: 0.5}),\n    path: Field.path('Path', {required: true, width: 0.5}),\n    intro: Field.richText('Intro')\n  },\n  tabs: {\n    seo: Config.document.seo({\n      title: {\n        validate: value =>\n          /\\|\\s*brand/i.test(value) ? 'The site adds the brand' : undefined\n      },\n      fields: {keywords: Field.text('Keywords')}\n    }),\n    details: Config.document.details(),\n    analytics: Field.tab('Analytics', {view: '@/views/Analytics'})\n  }\n})",
+      "code": "import {Config, Field} from 'alinea'\n\nexport const Page = Config.type('Page', {\n  fields: {\n    ...Config.document.fields(),\n    intro: Field.richText('Intro')\n  },\n  tabs: {\n    seo: Config.document.seo({\n      title: {\n        validate: value =>\n          /\\|\\s*brand/i.test(value) ? 'The site adds the brand' : undefined\n      },\n      fields: {keywords: Field.text('Keywords')}\n    }),\n    details: Config.document.details(),\n    analytics: Field.tab('Analytics', {view: '@/views/Analytics'})\n  }\n})",
       "fileName": "",
       "language": "tsx"
     },
