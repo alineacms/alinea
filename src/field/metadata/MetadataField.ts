@@ -142,12 +142,12 @@ export class MetadataDetailsSection implements SectionData {
   definition = {}
   fields = {}
   sections = []
-  constructor(public field: MetadataField) {}
+  constructor(public field?: MetadataField) {}
 }
 
 /** Renders the created/updated details and aliases of a metadata field
- * created with `sections: true` */
-export function metadataDetails(field: MetadataField): Section {
+ * created with `sections: true`, by default the one of the entry */
+export function metadataDetails(field?: MetadataField): Section {
   return section(new MetadataDetailsSection(field))
 }
 

@@ -479,22 +479,13 @@ export function createType<Fields extends FieldsDefinition = {}>(
   addCurrent()
   // Tabs are stored with the other fields, but left out of the sections that
   // make up the form
-  const taken = new Set(fields.map(([key]) => key))
-  const tabFields = values(config.tabs ?? {}).flatMap(tab =>
-    entries(Type.fields(tab))
-  )
-  for (const [key, value] of tabFields) {
-    const own = Section.isSection(value)
-      ? entries(Section.fields(value))
-      : Field.isField(value)
-        ? [[key, value] as [string, Field]]
-        : []
-    for (const [name, field] of own) {
-      if (taken.has(name))
-        throw new Error(`Field "${name}" is defined twice in Type "${label}"`)
-      taken.add(name)
-      fields.push([name, field])
-    }
+  for (const tab of values(config.tabs ?? {}))
+    fields.push(...entries(Type.fields(tab)))
+  const taken = new Set<string>()
+  for (const [name] of fields) {
+    if (taken.has(name))
+      throw new Error(`Field "${name}" is defined twice in Type "${label}"`)
+    taken.add(name)
   }
   const allFields = fromEntries(fields) as Fields
   return {

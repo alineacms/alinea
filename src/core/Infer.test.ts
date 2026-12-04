@@ -125,3 +125,21 @@ test('a tab without fields written inline adds no index signature', () => {
     'typo' extends keyof Page ? true : false
   >().toEqualTypeOf<false>()
 })
+
+test('a type with the document tabs infers like a document', () => {
+  const Page = Config.type('Page', {
+    fields: {title: Field.text('Title'), path: Field.path('Path')},
+    tabs: {
+      seo: Config.document.seo({fields: {keywords: Field.text('Keywords')}}),
+      details: Config.document.details()
+    }
+  })
+  const Document = Config.document('Page', {
+    seo: {keywords: Field.text('Keywords')},
+    fields: {}
+  })
+  type Page = Infer.Entry<typeof Page>
+  expectTypeOf<Page['keywords']>().toEqualTypeOf<string>()
+  expectTypeOf<Page['metadata']['title']>().toEqualTypeOf<string>()
+  expectTypeOf<Page>().toEqualTypeOf<Infer.Entry<typeof Document>>()
+})
