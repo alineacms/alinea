@@ -7,11 +7,15 @@ import {
 } from '#/dashboard/hooks.js'
 import {TextField} from '#/field/text.js'
 import {useSetAtom} from 'jotai'
-import {memo} from 'react'
+import {createContext, memo, useContext} from 'react'
 
 export interface TextInputProps {
   field: TextField
 }
+
+// Lets a parent view suggest placeholders computed at runtime, such as the
+// metadata the previewed page renders
+export const TextFieldPlaceholders = createContext(new Map<TextField, string>())
 
 export const TextFieldView = memo(function TextFieldView({
   field
@@ -21,6 +25,7 @@ export const TextFieldView = memo(function TextFieldView({
   const setFieldNode = useSetAtom(fieldNode.value)
   const options = useFieldOptions(field)
   const error = useFieldError(field)
+  const placeholder = useContext(TextFieldPlaceholders).get(field)
   return (
     <TextFieldInput
       autoFocus={options.autoFocus}
@@ -37,7 +42,9 @@ export const TextFieldView = memo(function TextFieldView({
         setFieldNode(value)
       }}
       placeholder={
-        options.placeholder ?? (options.inline ? options.label : undefined)
+        placeholder ??
+        options.placeholder ??
+        (options.inline ? options.label : undefined)
       }
       type={options.type}
       startIcon={options.iconLeft}
