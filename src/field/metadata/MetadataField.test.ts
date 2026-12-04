@@ -241,3 +241,22 @@ test('documents are told apart from other types', () => {
   test.ok(isDocument(document('Page', {fields: {}})))
   test.not.ok(isDocument(type('Block', {fields: {}})))
 })
+
+test('documents pass options to the metadata title and description', () => {
+  const Page = document('Page', {
+    fields: {},
+    metadata: {
+      title: {
+        validate: value =>
+          /\|\s*brand/i.test(value) ? 'The site adds the brand' : undefined
+      },
+      description: {help: 'Shown in search results'}
+    }
+  })
+  const {validate} = Field.options(Page.metadata.title)
+  test.is(validate?.('About | Brand'), 'The site adds the brand')
+  test.is(validate?.('About'), undefined)
+  const description = Field.options(Page.metadata.description)
+  test.is(description.help, 'Shown in search results')
+  test.ok(description.multiline)
+})

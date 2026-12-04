@@ -1,11 +1,11 @@
-import type {FieldOptions} from '#/core/Field.js'
+import type {FieldOptions, WithoutLabel} from '#/core/Field.js'
 import {RecordField} from '#/core/field/RecordField.js'
 import {type Section, type SectionData, section} from '#/core/Section.js'
 import {Type, type} from '#/core/Type.js'
 import {viewKeys} from '#/dashboard/ViewKeys.js'
 import {type ImageField, type ImageLink, image} from '#/field/link.js'
 import {type ObjectField, object} from '#/field/object.js'
-import {type TextField, text} from '#/field/text.js'
+import {type TextField, type TextOptions, text} from '#/field/text.js'
 import type {MetadataAlias} from './MetadataAliases.js'
 import {
   beforeSaveWithAudit,
@@ -63,6 +63,10 @@ export interface MetadataConfig {
   /** Leave the details and previews out of the field view, render them
    * with `metadataDetails(field)` and `metadataPreviews()` instead */
   sections?: boolean
+  /** Options for the SEO title field, eg. `validate` */
+  title?: WithoutLabel<TextOptions>
+  /** Options for the SEO description field */
+  description?: WithoutLabel<TextOptions>
 }
 
 export class MetadataField extends RecordField<Metadata, MetadataOptions> {}
@@ -71,14 +75,19 @@ export interface MetadataField extends MetadataFields {}
 
 export function metadata(
   label = 'Metadata',
-  {sections}: MetadataConfig = {}
+  {
+    sections,
+    title: titleOptions,
+    description: descriptionOptions
+  }: MetadataConfig = {}
 ): MetadataField {
   const seo = type('SEO', {
     fields: {
-      title: text('Title'),
+      title: text('Title', titleOptions),
       description: text('Description', {
         multiline: true,
-        help: 'Optimal length: 120–160 characters'
+        help: 'Optimal length: 120–160 characters',
+        ...descriptionOptions
       }),
       openGraph: object('Open Graph', {
         fields: {

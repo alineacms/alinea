@@ -4,6 +4,7 @@ import {
   IcRoundInfo
 } from '#/dashboard/icons.js'
 import {
+  type MetadataConfig,
   type MetadataField,
   metadata as createMetadata,
   metadataDetails,
@@ -41,13 +42,15 @@ export type DocumentConfig<Fields, Seo, Details, Tabs = {}> = (
   seo?: Seo
   /** Fields shown in the Details tab, above the created and updated details */
   details?: Details
+  /** Options for the built-in SEO title and description fields */
+  metadata?: Pick<MetadataConfig, 'title' | 'description'>
 }
 
-function documentFields() {
+function documentFields(options: MetadataConfig = {}) {
   return {
     title: text('Title', {required: true, width: 0.5}),
     path: createPath('Path', {required: true, width: 0.5}),
-    metadata: createMetadata('Metadata', {sections: true})
+    metadata: createMetadata('Metadata', {...options, sections: true})
   }
 }
 
@@ -63,10 +66,11 @@ export function document<
     seo = {} as Seo,
     details = {} as Details,
     tabs: extraTabs = {} as Tabs,
+    metadata: metadataOptions,
     ...config
   }: DocumentConfig<Fields, Seo, Details, Tabs>
 ): Type<Document & Fields & Seo & Details & TabFields<Tabs>> {
-  const {title, path, metadata} = documentFields()
+  const {title, path, metadata} = documentFields(metadataOptions)
   // Fields may replace the title and path; the other tabs add fields.
   const taken = new Set([
     ...keys({title, path, metadata}),

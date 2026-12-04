@@ -252,6 +252,22 @@
       ]
     },
     {
+      "_type": "paragraph",
+      "content": [
+        {
+          "_type": "text",
+          "text": "`metadata` passes options to the built-in SEO `title` and `description` fields, the same options as a text field. For example, when your site appends the brand to every title, flag editors who type it themselves:"
+        }
+      ]
+    },
+    {
+      "_type": "CodeBlock",
+      "_id": "3N0N4icA1nFRqstJac1Wpk69Uy2",
+      "code": "import {Config} from 'alinea'\n\nexport const Page = Config.document('Page', {\n  metadata: {\n    title: {\n      validate: value =>\n        /\\|\\s*brand/i.test(value) ? 'The site adds the brand' : undefined\n    }\n  },\n  fields: {}\n})",
+      "fileName": "",
+      "language": "tsx"
+    },
+    {
       "_type": "heading",
       "level": 2,
       "content": [
