@@ -456,6 +456,64 @@ test('localizeLinks leaves shared fields alone', () => {
   test.equal(localized, {...input, own: {...input.own, _locale: 'nl'}})
 })
 
+test('sharedData writes the shared fields of an object into its value', () => {
+  const Page = type('Page', {
+    fields: {
+      title: text('Title'),
+      settings: object('Settings', {
+        fields: {
+          keep: text('Keep', {shared: true}),
+          message: text('Message')
+        }
+      }),
+      other: object('Other', {fields: {note: text('Note')}})
+    }
+  })
+  const source = {
+    title: 'Page',
+    settings: {keep: '90', message: 'Thanks'},
+    other: {note: 'Own'}
+  }
+  // Into another language: its own message stays
+  test.equal(
+    Type.sharedData(Page, source, {
+      title: 'Pagina',
+      settings: {keep: '30', message: 'Bedankt'},
+      other: {note: 'Eigen'}
+    }),
+    {settings: {keep: '90', message: 'Bedankt'}}
+  )
+  // Into a new translation: only what is shared
+  test.equal(Type.sharedData(Page, source), {settings: {keep: '90'}})
+  // Without shared fields there is nothing to write
+  const Plain = type('Plain', {
+    fields: {other: object('Other', {fields: {note: text('Note')}})}
+  })
+  test.is(Type.sharedData(Plain, {other: {note: 'Own'}}), undefined)
+})
+
+test('localizeLinks leaves shared fields in an object alone', () => {
+  const Linked = type('Linked', {
+    fields: {
+      links: object('Links', {
+        fields: {own: entry('Own'), shared: entry('Shared', {shared: true})}
+      })
+    }
+  })
+  const links = {
+    own: {_type: 'entry', _id: 'own', _entry: 'news'},
+    shared: {_type: 'entry', _id: 'shared', _entry: 'news'}
+  }
+  const localized = Type.localizeLinks(
+    Linked,
+    {links},
+    {locale: 'nl', entryIds: new Set(['news'])}
+  )
+  test.equal(localized, {
+    links: {...links, own: {...links.own, _locale: 'nl'}}
+  })
+})
+
 test('references carry the labels of the fields leading to them', () => {
   const Documents = type('Documents', {
     fields: {links: link.multiple('Links')}

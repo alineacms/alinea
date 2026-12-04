@@ -2,11 +2,40 @@
 
 ## [Unreleased]
 
+### New
+
+- A form builder: editors build forms in the dashboard, sites render them with
+  `<Form form={page.form} />` from `alinea/ui/Form`, which sends the answers to
+  the handler, and editors read the answers in a Submissions tab.
+  See [Forms](https://alineacms.com/docs/forms) to set it up.
+- `createHandler` takes `forms`: the database submissions are kept in, the
+  `mailer` of the mails forms send, a bucket for the files visitors upload
+  (`files`, made with `formFiles` from `alinea/backend` for S3, R2 or
+  Supabase), rate limits, who a `visitor` is, the `origins` that may send
+  answers, and `verify`, `prepare` and `onSubmit` hooks.
+- `shared` works on the fields of a `Field.object`: they are written into
+  every language, its other fields stay those of each language.
+- List fields take `compact` for short rows, eg. the options of a select.
+- A text field that is not translated yet shows the text of another language
+  as its placeholder, unless it has a `placeholder` of its own.
+- `SortableListGroup` lets items move between the sortable lists in it, and
+  `Badge` takes `color="destructive"`.
+
 ### Fixes
 
 - The handler only takes a JSON body sent as `application/json`. A body that
   named it in a parameter of another type, which browsers send across sites
   without asking first, was taken too.
+- A focused number field stays white.
+- An open translation shows what saving another language wrote into it, eg.
+  its shared fields.
+- The header of a `SheetContent` has no back button anymore, the sheet
+  closes with `SheetClose`. Its `backLabel` is still accepted but ignored.
+- When a page answers instead of the handler, eg. the password prompt of basic
+  auth in front of a staging site, the error names the url and the status
+  instead of holding the html of that page.
+- The settings of a link to an entry have Edit entry, which opens the entry
+  in the dashboard, instead of opening it in another tab.
 
 ## [2.0.4] - 2026-12-02
 

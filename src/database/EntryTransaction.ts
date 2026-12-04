@@ -431,11 +431,8 @@ export class EntryTransaction implements AsyncDisposable {
         const typeInstance = config.schema[type]
         assert(typeInstance, `Type not found: ${type}`)
         // Fill in shared fields missing from data without moving its keys
-        const shared = Type.sharedData(typeInstance, from.data) ?? {}
-        const missing = entries(shared).filter(
-          ([key]) => data[key] === undefined
-        )
-        if (missing.length > 0) data = {...data, ...fromEntries(missing)}
+        const shared = Type.sharedData(typeInstance, from.data, data) ?? {}
+        data = withMissing(data, shared)
       }
     }
     // Saving over a version of this locale updates its fields
@@ -1188,12 +1185,14 @@ export class EntryTransaction implements AsyncDisposable {
   ): Promise<void> {
     const typeInstance = this.#workingDatabase.config.schema[type]
     assert(typeInstance, `Type not found: ${type}`)
-    const shared = Type.sharedData(typeInstance, data)
-    if (!shared) return
+    if (!Type.sharedData(typeInstance, data)) return
     const translations = (await this.#versions(id)).filter(
       entry => entry.locale !== locale
     )
     for (const translation of translations) {
+      // Each language keeps what its fields do not share, eg. the texts of
+      // a shared form
+      const shared = Type.sharedData(typeInstance, data, translation.data)!
       // Leave translations alone unless a shared value actually changed
       const changed = entries(shared).some(
         ([key, value]) =>
@@ -1403,4 +1402,28 @@ function commonPrefixLength(a: string, b: string): number {
   let length = 0
   while (length < a.length && a[length] === b[length]) length++
   return length
+}
+
+/**
+ * `data` with the values of `shared` it is missing, also inside an object
+ * that holds shared fields, without moving the keys it has
+ */
+function withMissing(
+  data: Record<string, unknown>,
+  shared: Record<string, unknown>
+): Record<string, unknown> {
+  let result = data
+  for (const [key, value] of entries(shared)) {
+    const own = data[key]
+    const next =
+      own === undefined
+        ? value
+        : isRecord(own) && isRecord(value)
+          ? withMissing(own, value)
+          : own
+    if (next === own) continue
+    if (result === data) result = {...data}
+    result[key] = next
+  }
+  return result
 }

@@ -25,6 +25,7 @@ import {RecordField} from './field/RecordField.js'
 import {UnionField} from './field/UnionField.js'
 import {Field} from './Field.js'
 import {JsonField} from '#/field/json/JsonField.js'
+import {isForm} from '#/field/form/FormMark.js'
 import {inheritsLocales, LocalisedField} from '#/field/localiser/Localiser.js'
 
 /** Configuration options */
@@ -320,6 +321,7 @@ export namespace Config {
 
   export function validate(config: Config) {
     Schema.validate(config.schema)
+    validateForms(config)
     validateLocalisedFields(config)
     const all = entries(config.workspaces)
     let sourceDir: string
@@ -403,11 +405,45 @@ export function createConfig<Definition extends Config>(
 }
 
 /**
+ * An entry holds one form, its submissions are those of the entry. It is a
+ * field of the type itself, the handler does not look for it in lists or
+ * objects.
+ */
+function validateForms(config: Config) {
+  for (const [name, type] of entries(config.schema)) {
+    const fields = entries(Type.fields(type))
+    const forms = fields
+      .filter(([, field]) => isForm(field))
+      .map(([key]) => key)
+    if (forms.length > 1)
+      throw new Error(
+        `Type "${name}" has more than one Field.form (${forms.join(', ')}), an entry holds one form`
+      )
+    for (const [key, field] of fields)
+      if (Field.nestedTypes(field).some(nested => holdsForm(nested)))
+        throw new Error(
+          `Type "${name}" has a Field.form inside "${key}", place it in a tab or the fields of the type`
+        )
+  }
+}
+
+function holdsForm(type: Type, seen = new Set<Type>()): boolean {
+  if (seen.has(type)) return false
+  seen.add(type)
+  return values(Type.fields(type)).some(
+    field =>
+      isForm(field) ||
+      Field.nestedTypes(field).some(nested => holdsForm(nested, seen))
+  )
+}
+
+/**
  * A `Field.localised` without locales of its own takes them from the root of
  * its entry. Roots that translate entries have no use for it, and a root
  * without i18n stores the plain value, which can't be told apart from a value
  * per locale when it is an object itself.
  */
+
 function validateLocalisedFields(config: Config) {
   const typeNames = Schema.typeNames(config.schema)
   for (const [workspaceName, workspace] of entries(config.workspaces)) {
