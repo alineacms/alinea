@@ -316,6 +316,37 @@ async function sourceWith(
   return source
 }
 
+test('exact title matches rank first, then phrases, words and body', async () => {
+  const db = connect(new Database(':memory:'))
+  try {
+    await EntryDatabase.createSchema(
+      db,
+      config,
+      (await new MemorySource().getTree()).sha
+    )
+    const runtime = new EntryDatabase(config, db)
+    await runtime.syncWith(
+      await sourceWith({
+        a: ['Lorem ipsum', 'Pump 13 S'],
+        b: ['Acme Pump 2-4-13 S'],
+        f: ['Pump 2-4-13 S'],
+        g: ['13 Pump'],
+        h: ['Varia', '13 mm, pump'],
+        c: ['Filter', 'Also fits the Pump 13'],
+        d: ['Acme Pump 13 S'],
+        e: ['Pump 13']
+      })
+    )
+    const search = (search: string) => runtime.find({search, select: Entry.id})
+    const order = ['e', 'd', 'g', 'f', 'b', 'a', 'c', 'h']
+    expect(await search('Pump 13')).toEqual(order)
+    expect(await search(' pump 13 ')).toEqual(order)
+    await runtime.close()
+  } finally {
+    await db.close()
+  }
+})
+
 test('an overlay searches its own changes, not later ones of its parent', async () => {
   const {database: db, fork} = await openWasmDatabase()
   await EntryDatabase.createSchema(
