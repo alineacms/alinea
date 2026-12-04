@@ -1,5 +1,6 @@
 import {Type, type} from '#/core/Type.js'
 import {BlockSheetStoryFrame} from '#/dashboard/app/BlockSheetStoryFrame.js'
+import {entryForm} from '#/dashboard/app/EntryForm.js'
 import {NodeEditor} from '#/dashboard/app/NodeEditor.js'
 import {ReactiveNode} from '#/dashboard/atoms/ReactiveNode.js'
 import {StoryProvider} from '#/dashboard/StoryProvider.js'
@@ -197,7 +198,7 @@ export function Notifications() {
     <StoryProvider views={views}>
       <BlockSheetStoryFrame>
         <div style={storyStyle}>
-          <NodeEditor node={node} type={requestForm} />
+          <NodeEditor node={node} type={entryForm(requestForm)} />
         </div>
       </BlockSheetStoryFrame>
     </StoryProvider>

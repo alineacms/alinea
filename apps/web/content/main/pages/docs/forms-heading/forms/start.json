@@ -82,7 +82,7 @@
               "content": [
                 {
                   "_type": "text",
-                  "text": "Form",
+                  "text": "Content",
                   "marks": [
                     {
                       "_type": "bold"
@@ -153,7 +153,7 @@
       "content": [
         {
           "_type": "text",
-          "text": "The form editors build is the `form` field of the entry: select `FormEntry.form` and pass it to `<Form form={...} />`. Pass `fields` to add fields of your own to the Form tab, next to the title and path, for example an introduction you show above the form. Other options work as they do for any type, such as `icon`."
+          "text": "The form editors build is the `form` field of the entry: select `FormEntry.form` and pass it to `<Form form={...} />`. Pass `fields` to add fields of your own to the Content tab, next to the title and path, for example an introduction you show above the form, and `tabs` to add tabs after Notifications. Other options work as they do for any type, such as `icon`."
         }
       ]
     },
@@ -163,14 +163,14 @@
       "content": [
         {
           "_type": "text",
-          "text": "When a form is a page of its own, with its own url, pass `seo` and `details` as you would to `Config.document`. The form then ends with an SEO tab with its metadata and previews, and a Details tab with when it was created and updated. Moving or archiving it asks where its url should redirect to, like a page:"
+          "text": "When a form is a page of its own, with its own url, add the tabs of a document, `Config.document.seo()` and `Config.document.details()`, to its `tabs`. The form then ends with an SEO tab with its metadata and previews, and a Details tab with when it was created and updated. Moving or archiving it asks where its url should redirect to, like a page:"
         }
       ]
     },
     {
       "_type": "CodeBlock",
       "_id": "Rq7vKe2mWn5xTb9LpHc3s",
-      "code": "import {Form} from 'alinea'\n\nexport const FormEntry = Form.type('Form', {\n  inputs: Form.defaults,\n  entryUrl: ({path}) => `/form/${path}`,\n  seo: {},\n  details: {}\n})",
+      "code": "import {Config, Form} from 'alinea'\n\nexport const Contact = Form.type('Contact', {\n  inputs: Form.defaults,\n  entryUrl: ({path}) => `/contact/${path}`,\n  tabs: {\n    seo: Config.document.seo(),\n    details: Config.document.details()\n  }\n})",
       "fileName": "",
       "language": "tsx",
       "compact": false
@@ -245,7 +245,7 @@
     {
       "_type": "CodeBlock",
       "_id": "3Lhf8045UFibTVdxtoSisz9q8PV",
-      "code": "import {Config, Field, Form} from 'alinea'\n\nconst form = Field.form('Form', {inputs: Form.defaults})\n\nexport const ContactPage = Config.document('Contact page', {\n  fields: {\n    intro: Field.richText('Intro')\n  },\n  seo: {},\n  details: {},\n  tabs: {\n    form: Field.tab('Form', {fields: {form}}),\n    submissions: Form.submissions(form),\n    notifications: Form.notifications(form)\n  }\n})",
+      "code": "import {Config, Field, Form} from 'alinea'\n\nconst form = Field.form('Form', {inputs: Form.defaults})\n\nexport const ContactPage = Config.document('Contact page', {\n  fields: {\n    intro: Field.richText('Intro')\n  },\n  tabs: {\n    form: Field.tab('Form', {fields: {form}}),\n    submissions: Form.submissions(form),\n    notifications: Form.notifications(form)\n  }\n})",
       "fileName": "",
       "language": "tsx",
       "compact": false

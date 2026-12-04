@@ -1,10 +1,11 @@
 import {createCMS} from '#/core.js'
 import {Config, Field, Form} from '#/index.js'
 import {isDocument} from '#/core/Document.js'
+import type {Infer} from '#/core/Infer.js'
 import {Type} from '#/core/Type.js'
-import {expect, test} from 'bun:test'
+import {expect, expectTypeOf, test} from 'bun:test'
 
-test('form types take tabs of their own after the Form tab', () => {
+test('form types take tabs of their own after Notifications', () => {
   const FormPage = Form.type('Form page', {
     inputs: Form.defaults,
     tabs: {
@@ -12,16 +13,21 @@ test('form types take tabs of their own after the Form tab', () => {
     }
   })
   const fields = Object.keys(Type.fields(FormPage))
-  expect(fields).toContain('intro')
   expect(fields.indexOf('intro')).toBeGreaterThan(fields.indexOf('form'))
-  expect(fields.indexOf('intro')).toBeLessThan(fields.indexOf('formSettings'))
+  expect(fields.indexOf('intro')).toBeGreaterThan(
+    fields.indexOf('formSettings')
+  )
 })
 
-test('a form with seo is a page with the tabs of a document', () => {
+test('a form with the seo tab of a document is a page', () => {
   const FormPage = Form.type('Form page', {
     inputs: Form.defaults,
-    seo: {},
-    details: {owner: Field.text('Owner')}
+    tabs: {
+      seo: Config.document.seo(),
+      details: Config.document.details({
+        fields: {owner: Field.text('Owner')}
+      })
+    }
   })
   const fields = Object.keys(Type.fields(FormPage))
   expect(isDocument(FormPage)).toBe(true)
@@ -30,6 +36,24 @@ test('a form with seo is a page with the tabs of a document', () => {
   )
   expect(fields.indexOf('owner')).toBeGreaterThan(fields.indexOf('metadata'))
   expect(isDocument(Form.type('Form', {inputs: Form.defaults}))).toBe(false)
+})
+
+test('a form page infers its fields and those of its tabs', () => {
+  const Contact = Form.type('Contact', {
+    inputs: Form.defaults,
+    fields: {intro: Field.text('Intro')},
+    tabs: {seo: Config.document.seo(), details: Config.document.details()}
+  })
+  type Contact = Infer.Entry<typeof Contact>
+  expectTypeOf<Contact['title']>().toEqualTypeOf<string>()
+  expectTypeOf<Contact['intro']>().toEqualTypeOf<string>()
+  expectTypeOf<Contact['metadata']['title']>().toEqualTypeOf<string>()
+  expectTypeOf<Contact['formSettings']['keep']>().not.toBeAny()
+  const Plain = Form.type('Contact', {inputs: Form.defaults})
+  type Plain = Infer.Entry<typeof Plain>
+  expectTypeOf<
+    'metadata' extends keyof Plain ? true : false
+  >().toEqualTypeOf<false>()
 })
 
 test('an entry holds one form', () => {

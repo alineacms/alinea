@@ -32,7 +32,7 @@ const Named = Config.document('Named', {
 
 const form = Field.form('Form', {inputs: Form.defaults})
 
-// A form that is a page, with the tabs of Form.type
+// A page made with Config.document that holds its form in a tab
 const FormPage = Config.document('Form page', {
   fields: {},
   tabs: {

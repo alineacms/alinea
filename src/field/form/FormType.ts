@@ -1,4 +1,4 @@
-import {type PageTabsConfig, asDocument, pageTabs} from '#/core/Document.js'
+import {document} from '#/core/Document.js'
 import {track} from '#/core/Tracker.js'
 import {
   type FieldsDefinition,
@@ -7,28 +7,26 @@ import {
   type TypeConfig,
   type
 } from '#/core/Type.js'
-import {entries, isRecord, values} from '#/core/util/Objects.js'
+import {entries, isRecord} from '#/core/util/Objects.js'
 import {viewKeys} from '#/dashboard/ViewKeys.js'
 import {
   IcOutlineTableRows,
   IcRoundCallSplit,
-  IcRoundEdit,
   IcRoundEmail,
   IcRoundRule,
   IcRoundSend
 } from '#/dashboard/icons.js'
 import {check} from '#/field/check.js'
-import type {MetadataField} from '#/field/metadata.js'
 import {entry} from '#/field/link/EntryLink.js'
 import {number} from '#/field/number.js'
 import {object} from '#/field/object.js'
 import type {ObjectField} from '#/field/object/ObjectField.js'
-import {path} from '#/field/path.js'
+import type {PathField} from '#/field/path.js'
 import {richText} from '#/field/richtext.js'
 import {select} from '#/field/select.js'
 import type {SelectField} from '#/field/select/SelectField.js'
-import {tab, tabs} from '#/field/tabs.js'
-import {text} from '#/field/text.js'
+import {tab} from '#/field/tabs.js'
+import {type TextField, text} from '#/field/text.js'
 import {type FormField, condition, form} from './FormField.js'
 import {Field, type FieldOptions} from '#/core/Field.js'
 import type {ListRow} from '#/core/ListRow.js'
@@ -47,18 +45,16 @@ import {languageText, mailTexts, shareRows} from './FormShare.js'
 export interface FormTypeConfig<
   Inputs extends Record<string, Input>,
   Fields extends FieldsDefinition,
-  Tabs extends Record<string, Type> = {},
-  Seo extends FieldsDefinition | undefined = undefined,
-  Details extends FieldsDefinition | undefined = undefined
->
-  extends
-    Omit<TypeConfig<Fields>, 'fields' | 'tabs'>,
-    PageTabsConfig<Seo, Details> {
+  Tabs extends Record<string, Type> = {}
+> extends Omit<TypeConfig<Fields>, 'fields' | 'tabs'> {
   /** The inputs editors can add, eg. `{...Form.defaults, rating: Rating}` */
   inputs: Inputs
   /** Fields of the form entry next to its inputs, eg. an intro */
   fields?: Fields
-  /** Tabs after the Form tab, eg. blocks shown below the form on its page */
+  /**
+   * Tabs after Notifications, eg. `{seo: Config.document.seo()}` for a form
+   * that is a page of its own
+   */
   tabs?: Tabs
   /**
    * Every language of the form asks the same: its inputs, keys, settings,
@@ -91,16 +87,11 @@ export interface FormNotificationFields {
 export interface FormTypeFields<
   Type extends string
 > extends FormNotificationFields {
-  title: ReturnType<typeof text>
-  path: ReturnType<typeof path>
+  title: TextField
+  path: PathField
   /** The form editors build, which a query gives as a `QueriedForm` */
   form: FormField<Type>
 }
-
-/** The metadata of a form that is a page, made with `seo` or `details` */
-export type FormPageFields<Seo, Details> = [Seo | Details] extends [undefined]
-  ? {}
-  : {metadata: MetadataField} & NonNullable<Seo> & NonNullable<Details>
 
 /** A notification mail as it is stored */
 export interface FormMailRow extends ListRow {
@@ -384,61 +375,41 @@ function limitFields() {
 }
 
 /**
- * A type for form entries: their inputs in a Form tab, the answers visitors
- * sent in a Submissions tab and what happens after sending in Notifications.
- * Keep form entries in a root of their own and link pages to them. With
- * `seo` or `details` a form is a page of its own, with the SEO and Details
- * tabs of `Config.document` at the end.
+ * A type for form entries: their inputs next to the fields of the type, the
+ * answers visitors sent in a Submissions tab and what happens after sending
+ * in Notifications. Keep form entries in a root of their own and link pages
+ * to them, or add the SEO and Details tabs of `Config.document` to make a
+ * form a page of its own.
  */
 export function formType<
   Inputs extends Record<string, Input>,
   Fields extends FieldsDefinition = {},
-  Tabs extends Record<string, Type> = {},
-  Seo extends FieldsDefinition | undefined = undefined,
-  Details extends FieldsDefinition | undefined = undefined
+  Tabs extends Record<string, Type> = {}
 >(
   label: string,
   {
     inputs,
     fields,
-    tabs: extraTabs = {} as Tabs,
+    tabs,
     shared,
-    seo,
-    details,
     ...config
-  }: FormTypeConfig<Inputs, Fields, Tabs, Seo, Details>
+  }: FormTypeConfig<Inputs, Fields, Tabs>
 ): Type<
-  FormTypeFields<Extract<keyof Inputs, string>> &
-    Fields &
-    TabFields<Tabs> &
-    FormPageFields<Seo, Details>
+  FormTypeFields<Extract<keyof Inputs, string>> & Fields & TabFields<Tabs>
 > {
   const inputsField = form('Inputs', {inputs, shared})
-  const formFields = {
-    title: text('Title', {required: true, width: 0.5}),
-    path: path('Path', {required: true, width: 0.5}),
-    ...fields,
-    form: inputsField
-  }
-  const page =
-    seo || details
-      ? pageTabs({seo, details}, formFields, ...values(extraTabs))
-      : undefined
-  const result = type(label, {
+  // TabFields can't resolve generic tabs, the cast restates the result
+  const result: Type = type(label, {
     icon: IcRoundRule,
     ...config,
-    // Tabs are a section, typed by the fields they hold: the result is cast to
-    // the fields of the type below
-    fields: <any>(
-      tabs(
-        tab('Form', {icon: IcRoundEdit, fields: formFields}),
-        ...values(extraTabs),
-        submissionsTab(inputsField),
-        notificationsTab(inputsField),
-        ...(page ? [page.seo, page.details] : [])
-      )
-    )
+    fields: {...document.fields(), ...fields, form: inputsField},
+    tabs: {
+      submissions: submissionsTab(inputsField),
+      notifications: notificationsTab(inputsField),
+      ...tabs
+    }
   })
-  // Typed by the fields the tabs hold, which `type` can not infer
-  return (page ? asDocument(result) : result) as any
+  return result as Type<
+    FormTypeFields<Extract<keyof Inputs, string>> & Fields & TabFields<Tabs>
+  >
 }
