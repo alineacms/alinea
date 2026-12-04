@@ -474,7 +474,7 @@ export class EntryTransaction implements AsyncDisposable {
         )
     }
     this.#addRecord(filePath, record)
-    this.#messages.push(this.#report('create', title))
+    this.#messages.push(this.#report(current ? 'update' : 'create', title))
   }
 
   async update({id, locale, status, set}: Op<UpdateMutation>): Promise<void> {

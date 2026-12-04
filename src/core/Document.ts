@@ -1,18 +1,14 @@
+import {IcRoundBolt, IcRoundInfo} from '#/dashboard/icons.js'
 import {
-  IcRoundBolt,
-  IcRoundDescription,
-  IcRoundInfo
-} from '#/dashboard/icons.js'
-import {
-  type MetadataField,
+  MetadataField,
   metadata as createMetadata,
   metadataDetails,
   metadataPreviews
 } from '#/field/metadata.js'
 import {type PathField, path as createPath} from '#/field/path.js'
-import {tab, tabs} from '#/field/tabs.js'
-import {type TextField, text} from '#/field/text.js'
-import {Section} from './Section.js'
+import {tab} from '#/field/tabs.js'
+import {type TextField, type TextOptions, text} from '#/field/text.js'
+import type {WithoutLabel} from './Field.js'
 import {
   type ContainerTypeConfig,
   type FieldsDefinition,
@@ -21,9 +17,7 @@ import {
   type TypeConfig,
   type
 } from './Type.js'
-import {entries, keys, values} from './util/Objects.js'
-
-const documentMarker = Symbol.for('@alinea.Document')
+import {values} from './util/Objects.js'
 
 export type Document = {
   title: TextField
@@ -34,12 +28,65 @@ export type Document = {
 export type DocumentConfig<Fields, Seo, Details, Tabs = {}> = (
   | TypeConfig<Fields>
   | ContainerTypeConfig<Fields>
-) &
-  PageTabsConfig<Seo, Details> & {
-    /** Tabs after the Details tab, eg. an Analytics tab with a view */
-    tabs?: Tabs
-  }
+) & {
+  /** Tabs after the Details tab, eg. an Analytics tab with a view */
+  tabs?: Tabs
+  /** Fields shown in the SEO tab, above the previews */
+  seo?: Seo
+  /** Fields shown in the Details tab, above the created and updated details */
+  details?: Details
+}
 
+export interface DocumentSeoOptions<Fields> {
+  /** Options for the SEO title, eg. `validate` */
+  title?: WithoutLabel<TextOptions>
+  /** Options for the SEO description */
+  description?: WithoutLabel<TextOptions>
+  /** Fields shown above the previews */
+  fields?: Fields
+}
+
+export interface DocumentDetailsOptions<Fields> {
+  /** Fields shown above the created and updated details */
+  fields?: Fields
+}
+
+/** The title and path of a document */
+function documentFields(): {title: TextField; path: PathField} {
+  return {
+    title: text('Title', {required: true, width: 0.5}),
+    path: createPath('Path', {required: true, width: 0.5})
+  }
+}
+
+/** The SEO tab of a document, with the metadata field and its previews */
+function seoTab<Fields extends FieldsDefinition = {}>({
+  fields = {} as Fields,
+  title,
+  description
+}: DocumentSeoOptions<Fields> = {}): Type<{metadata: MetadataField} & Fields> {
+  const metadata = createMetadata('Metadata', {
+    title,
+    description,
+    sections: true
+  })
+  return tab('SEO', {
+    icon: IcRoundBolt,
+    fields: {metadata, ...fields, ...metadataPreviews()}
+  })
+}
+
+/** The Details tab of a document, with the details of the metadata field */
+function detailsTab<Fields extends FieldsDefinition = {}>({
+  fields = {} as Fields
+}: DocumentDetailsOptions<Fields> = {}): Type<Fields> {
+  return tab('Details', {
+    icon: IcRoundInfo,
+    fields: {...fields, ...metadataDetails()}
+  })
+}
+
+/** A type for pages: a title and path, and the SEO and Details tabs */
 export function document<
   Fields extends FieldsDefinition = {},
   Seo extends FieldsDefinition = {},
@@ -48,87 +95,32 @@ export function document<
 >(
   label: string,
   {
-    fields = {} as Fields,
-    seo = {} as Seo,
-    details = {} as Details,
-    tabs: extraTabs = {} as Tabs,
+    // Older configs add `metadata: Field.metadata()`, the SEO tab has it
+    fields: {metadata: _, ...fields} = {} as Fields,
+    seo,
+    details,
+    tabs,
     ...config
   }: DocumentConfig<Fields, Seo, Details, Tabs>
 ): Type<Document & Fields & Seo & Details & TabFields<Tabs>> {
-  const title = text('Title', {required: true, width: 0.5})
-  const path = createPath('Path', {required: true, width: 0.5})
-  // Fields may replace the title and path; the other tabs add fields.
-  const page = pageTabs(
-    {seo, details},
-    {title, path, ...fields},
-    ...values(extraTabs)
-  )
-  const fieldsWithMeta: Document & Fields & Seo & Details & TabFields<Tabs> = <
-    any
-  >tabs(
-    tab('Document', {
-      icon: IcRoundDescription,
-      fields: {title, path, ...fields}
-    }),
-    page.seo,
-    page.details,
-    // Custom tabs, eg. an Analytics tab with a view
-    ...values(extraTabs)
-  )
-  return asDocument(type(label, {...config, fields: fieldsWithMeta}))
+  // TabFields can't resolve generic tabs, the cast restates the result
+  const result: Type = type(label, {
+    ...config,
+    fields: {...document.fields(), ...fields},
+    tabs: {
+      seo: document.seo({fields: seo}),
+      details: document.details({fields: details}),
+      ...tabs
+    }
+  })
+  return result as Type<Document & Fields & Seo & Details & TabFields<Tabs>>
 }
 
-export interface PageTabsConfig<Seo, Details> {
-  /** Fields shown in the SEO tab, above the previews */
-  seo?: Seo
-  /** Fields shown in the Details tab, above the created and updated details */
-  details?: Details
-}
+document.fields = documentFields
+document.seo = seoTab
+document.details = detailsTab
 
-/**
- * The SEO and Details tabs of an entry that is a page: its metadata with
- * previews, and when it was created and updated. Throws when a field of them
- * is named like one of `fields` or `others`.
- */
-export function pageTabs(
-  {seo = {}, details = {}}: PageTabsConfig<FieldsDefinition, FieldsDefinition>,
-  fields: FieldsDefinition,
-  ...others: Array<Type>
-): {seo: Type; details: Type} {
-  const metadata = createMetadata('Metadata', {sections: true})
-  const taken = new Set(['metadata', ...fieldNames(fields)])
-  for (const name of [
-    ...fieldNames(seo),
-    ...fieldNames(details),
-    ...others.flatMap(tab => keys(Type.fields(tab)))
-  ]) {
-    if (taken.has(name)) throw new Error(`Field "${name}" is defined twice`)
-    taken.add(name)
-  }
-  return {
-    seo: tab('SEO', {
-      icon: IcRoundBolt,
-      fields: {metadata, ...seo, ...metadataPreviews()}
-    }),
-    details: tab('Details', {
-      icon: IcRoundInfo,
-      fields: {...details, ...metadataDetails(metadata)}
-    })
-  }
-}
-
-/** Mark `type` as a page, so moving or archiving it asks for a redirect */
-export function asDocument<T extends Type>(type: T): T {
-  return Object.assign(type, {[documentMarker]: true})
-}
-
-/** Whether `type` was created with `Config.document` */
+/** Whether entries of `type` are pages, with a metadata field */
 export function isDocument(type: Type): boolean {
-  return documentMarker in type
-}
-
-function fieldNames(definition: FieldsDefinition): Array<string> {
-  return entries(definition).flatMap(([name, value]) =>
-    Section.isSection(value) ? keys(Section.fields(value)) : [name]
-  )
+  return values(Type.fields(type)).some(field => field instanceof MetadataField)
 }

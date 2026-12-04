@@ -1,9 +1,7 @@
 import {document, isDocument} from '#/core/Document.js'
 import {Type, type} from '#/core/Type.js'
 import {Field} from '#/core/Field.js'
-import {Section} from '#/core/Section.js'
 import {check} from '#/field/check.js'
-import {TabsSection} from '#/field/tabs.js'
 import {text} from '#/field/text.js'
 import {suite} from '@alinea/suite'
 import {
@@ -199,9 +197,7 @@ test('documents add fields to the SEO and details tabs', () => {
     seo: {brand: check('Brand the share image')},
     details: {reviewer: text('Reviewer')}
   })
-  const [tabsSection] = Type.sections(Page)
-  const [main, seo, details] = (tabsSection[Section.Data] as TabsSection).types
-  test.equal(Object.keys(Type.fields(main)), ['title', 'path', 'body'])
+  const {seo, details} = Type.tabs(Page)!
   test.equal(Object.keys(Type.fields(seo)), ['metadata', 'brand'])
   test.equal(Object.keys(Type.fields(details)), ['reviewer'])
   test.equal(Object.keys(Type.fields(Page)), [
@@ -237,7 +233,50 @@ test('types with either metadata field store audit details', () => {
   test.not.ok(hasAuditMetadata(type('Plain', {fields: {}})))
 })
 
-test('documents are told apart from other types', () => {
+test('pages are told apart by their metadata field', () => {
+  const Page = type('Page', {
+    fields: {title: text('Title')},
+    tabs: {seo: document.seo(), details: document.details()}
+  })
   test.ok(isDocument(document('Page', {fields: {}})))
+  test.ok(isDocument(Page))
   test.not.ok(isDocument(type('Block', {fields: {}})))
+})
+
+test('the seo tab passes options to the title and description', () => {
+  const seo = document.seo({
+    title: {
+      validate: value =>
+        /\|\s*brand/i.test(value) ? 'The site adds the brand' : undefined
+    },
+    description: {help: 'Shown in search results'}
+  })
+  const {validate} = Field.options(seo.metadata.title)
+  test.is(validate?.('About | Brand'), 'The site adds the brand')
+  test.is(validate?.('About'), undefined)
+  const description = Field.options(seo.metadata.description)
+  test.is(description.help, 'Shown in search results')
+  test.ok(description.multiline)
+})
+
+test('a document is a type with the document tabs', () => {
+  const fields = {body: text('Body')}
+  const Shorthand = document('Page', {fields, seo: {brand: check('Brand')}})
+  const Page = type('Page', {
+    fields: {...document.fields(), ...fields},
+    tabs: {
+      seo: document.seo({fields: {brand: check('Brand')}}),
+      details: document.details()
+    }
+  })
+  test.equal(
+    Object.keys(Type.fields(Page)),
+    Object.keys(Type.fields(Shorthand))
+  )
+  test.equal(Type.initialValue(Page), Type.initialValue(Shorthand))
+})
+
+test('documents ignore a metadata field of their own', () => {
+  const Page = document('Page', {fields: {metadata: metadata()}})
+  test.is(Page.metadata, Type.field(Type.tabs(Page)!.seo, 'metadata'))
 })

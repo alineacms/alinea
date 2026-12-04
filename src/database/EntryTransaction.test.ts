@@ -166,6 +166,26 @@ async function createDocumentDb() {
   return db
 }
 
+test('saving an existing entry records an update', async () => {
+  const db = await createDb()
+  const save = (id: string, title: string) =>
+    db.request([
+      {
+        op: 'create',
+        id,
+        type: 'Page',
+        locale: null,
+        workspace: 'main',
+        root: 'pages',
+        status: 'draft',
+        overwrite: true,
+        data: {title, path: title.toLowerCase()}
+      }
+    ])
+  test.equal((await save('one', 'One')).description, '(update) One')
+  test.equal((await save('two', 'Two')).description, '(create) Two')
+})
+
 test('assigns distinct order indexes to entries created in one batch', async () => {
   const db = await createEmptyDb()
 

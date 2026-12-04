@@ -1,8 +1,11 @@
 import {Button, Field, Surface, SurfaceContent, Text} from '#/components.js'
 import {PreviewMetadata} from '#/core/Preview.js'
 import {Section} from '#/core/Section.js'
+import {Type} from '#/core/Type.js'
+import {values} from '#/core/util/Objects.js'
 import {NodeEditor} from '#/dashboard/app/NodeEditor.js'
 import {
+  useEditor,
   useFieldError,
   useFieldNode,
   useFieldOptions,
@@ -94,7 +97,15 @@ export interface MetadataDetailsViewProps {
 }
 
 export function MetadataDetailsView({section}: MetadataDetailsViewProps) {
-  const {field} = section[Section.Data] as MetadataDetailsSection
+  const {type} = useEditor()
+  const field =
+    (section[Section.Data] as MetadataDetailsSection).field ??
+    values(Type.fields(type)).find(field => field instanceof MetadataField)
+  if (!field) return null
+  return <MetadataDetails field={field} />
+}
+
+function MetadataDetails({field}: MetadataFieldViewProps) {
   const options = useFieldOptions(field)
   const node = useFieldNode<object>(field)
   return (

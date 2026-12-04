@@ -3,7 +3,17 @@ import {document} from '#/core/Document.js'
 import {Section} from '#/core/Section.js'
 import {Type, type} from '#/core/Type.js'
 import type {TabsSection} from '#/field/tabs/Tabs.js'
-import {entry, image, link, list, object, richText, tab, text} from '#/field.js'
+import {
+  entry,
+  image,
+  link,
+  list,
+  object,
+  richText,
+  tab,
+  tabs,
+  text
+} from '#/field.js'
 import {ElementNode, Mark, Node, type TextDoc, TextNode} from './TextDoc.js'
 import {ListRow} from './ListRow.js'
 
@@ -605,4 +615,16 @@ test('the views of tabs are referenced, to be bundled', () => {
     tabs: {analytics: tab('Analytics', {view: '@/views/Analytics#Analytics'})}
   })
   test.ok(Type.referencedViews(Program).includes('@/views/Analytics#Analytics'))
+})
+
+test('a field name is used once over the fields, sections and tabs', () => {
+  const settings = tab('Settings', {fields: {name: text('Name')}})
+  test.throws(
+    () => type('Page', {fields: {}, tabs: {settings, other: settings}}),
+    'Field "name" is defined twice'
+  )
+  test.throws(
+    () => type('Page', {fields: {...tabs(settings), name: text('Name')}}),
+    'Field "name" is defined twice'
+  )
 })
