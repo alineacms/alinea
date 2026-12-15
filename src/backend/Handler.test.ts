@@ -16,6 +16,7 @@ import {
 } from '#/core/Connection.js'
 import {LocalDB} from '#/database/LocalDB.js'
 import {Entry} from '#/core/Entry.js'
+import type {ScheduleRun} from '#/core/EntrySchedule.js'
 import {MediaFile, MediaLibrary} from '#/core/media/MediaTypes.js'
 import {role} from '#/core/Role.js'
 import type {User} from '#/core/User.js'
@@ -2168,4 +2169,157 @@ test('refuses mutations from a dashboard built with another config', async () =>
   )
   test.is(tree.status, 200)
   test.is(tree.headers.get(configFingerprintHeader), 'deployed')
+})
+
+test('carries out due schedules with the api key, credited to who set them', async () => {
+  const cms = createCMS({
+    schema: {Page},
+    workspaces: {main},
+    enableDrafts: true,
+    enableScheduling: true
+  })
+  const db = new LocalDB(cms.config)
+  const writes = Array<{description: string; user?: User}>()
+  const committedBy = Array<string | undefined>()
+  const runs = Array<ScheduleRun>()
+  const handle = createHandler({
+    cms,
+    db,
+    remote(context) {
+      return composeBackend(db, {
+        async verify(request: Request): Promise<AuthedContext> {
+          if (!request.headers.has('x-user'))
+            throw new MissingCredentialsError('No user')
+          return {
+            ...context,
+            token: 'test',
+            user: {
+              roles: ['admin'],
+              sub: 'ada',
+              name: 'Ada',
+              email: 'ada@example.com'
+            }
+          }
+        },
+        async write(request) {
+          writes.push({description: request.description, user: request.user})
+          return db.write(request)
+        },
+        async logScheduleRun(run) {
+          runs.unshift(run)
+        },
+        async lastScheduleRun() {
+          return runs[0]
+        }
+      })
+    },
+    afterCommit({user}) {
+      committedBy.push(user.email)
+    }
+  })
+  const {_id: id} = await db.create({type: Page, set: {title: 'Home'}})
+  await db.create({
+    type: Page,
+    id,
+    status: 'draft',
+    overwrite: true,
+    set: {title: 'Home edited'}
+  })
+  const scheduled = mutationRequest([
+    {
+      op: 'schedule',
+      id,
+      locale: null,
+      action: 'publish',
+      at: new Date(Date.now() + 100).toISOString(),
+      by: {name: 'Someone else', email: 'else@example.com'}
+    }
+  ])
+  scheduled.headers.set('x-user', 'ada')
+  test.is((await handle(scheduled, requestContext())).status, 200)
+  const draft = await db.first({
+    id,
+    status: 'all',
+    versionStatus: {in: ['draft']},
+    select: Entry.publishAt
+  })
+  test.equal(draft?.by, {name: 'Ada', email: 'ada@example.com'})
+
+  const run = () =>
+    handle(
+      new Request('http://localhost/api?action=schedule', {
+        headers: {authorization: 'Bearer test'}
+      }),
+      {...requestContext(), isDev: false}
+    )
+  const early = await run()
+  test.equal(await early.json(), {done: [], failed: []})
+
+  await new Promise(resolve => setTimeout(resolve, 150))
+  const response = await run()
+  test.is(response.status, 200)
+  const {done} = await response.json()
+  test.equal(
+    done.map((change: {id: string; action: string}) => change.action),
+    ['publish']
+  )
+  const last = writes.at(-1)
+  test.is(last?.description, '(scheduled publish) Home edited')
+  test.is(last?.user?.email, 'ada@example.com')
+  test.is(committedBy.at(-1), 'ada@example.com')
+  const published = await db.first({id, select: Entry.title})
+  test.is(published, 'Home edited')
+
+  const unauthorized = await handle(
+    new Request('http://localhost/api?action=schedule', {
+      headers: {authorization: 'Bearer wrong'}
+    }),
+    {...requestContext(), isDev: false}
+  )
+  test.is(unauthorized.status, 401)
+
+  // Each run is logged, the dashboard reads the last one
+  test.is(runs.length, 2)
+  const statusRequest = new Request(
+    'http://localhost/api?action=scheduleStatus',
+    {headers: {accept: 'application/json', 'x-user': 'ada'}}
+  )
+  const status = await (await handle(statusRequest, requestContext())).json()
+  test.is(status.logged, true)
+  test.is(status.lastRun.failed, 0)
+  // Which entries it changed is left out, the user may not read them
+  test.is(status.lastRun.done, undefined)
+  test.is(runs[0].done[0].id, id)
+
+  // A signed in user can't run it, only the api key
+  const asUser = await handle(
+    new Request('http://localhost/api?action=schedule', {
+      headers: {'x-user': 'ada'}
+    }),
+    {...requestContext(), isDev: false}
+  )
+  test.is(asUser.status, 403)
+})
+
+test('the schedule action is off unless scheduling is enabled', async () => {
+  const cms = createCMS({schema: {Page}, workspaces: {main}})
+  const db = new LocalDB(cms.config)
+  const handle = createHandler({
+    cms,
+    db,
+    remote() {
+      return composeBackend(db, {
+        async verify(): Promise<AuthedContext> {
+          throw new MissingCredentialsError('No user')
+        }
+      })
+    }
+  })
+  const response = await handle(
+    new Request('http://localhost/api?action=schedule', {
+      headers: {authorization: 'Bearer test'}
+    }),
+    {...requestContext(), isDev: false}
+  )
+  test.is(response.status, 404)
 })

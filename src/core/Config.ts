@@ -42,6 +42,12 @@ export interface Config {
   /** Every edit will pass through a draft status before being published */
   enableDrafts?: boolean
   /**
+   * Editors can publish a draft or unpublish an entry at a set time. Needs
+   * drafts, and a scheduled task that calls the handler with the schedule
+   * action, see the scheduled publishing guide in the docs.
+   */
+  enableScheduling?: boolean
+  /**
    * Fallback interval in seconds for polling content updates (freshness is
    * primarily sha-driven). In Next.js it also sets how long renders share the
    * latest content sha, which bounds how soon edits made outside the handler

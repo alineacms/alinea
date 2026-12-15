@@ -59,14 +59,17 @@ import {
   IcRoundMoreHoriz,
   IcRoundPublishedWithChanges,
   IcRoundSave,
+  IcRoundSchedule,
   IcRoundSync,
   IcRoundVisibilityOff
 } from '../icons.js'
 import css from './EntryHeader.module.css'
 import {
   entryHeaderActions,
-  entryHeaderPrimaryActions
+  entryHeaderPrimaryActions,
+  entryScheduleActions
 } from './EntryHeaderActions.js'
+import {EntryScheduleDialog} from './EntryScheduleDialog.js'
 import {EntrySidebarToggle} from './EntrySidebarToggle.js'
 import {EntryTranslations} from './EntryTranslations.js'
 import {
@@ -246,6 +249,8 @@ export function EntryHeader({
   const unpublish = useSetAtom(localeData.unpublish)
   const archive = useSetAtom(localeData.archive)
   const publishArchived = useSetAtom(localeData.publishArchived)
+  const schedules = useAtomValueRaw(localeData.schedules)
+  const schedule = useSetAtom(localeData.schedule)
   const loadRemovePlan = useSetAtom(loadRemovePlanAtom)
   const loadMoveTargets = useSetAtom(loadMoveTargetsAtom)
   const deleteEntries = useSetAtom(deleteEntriesAtom)
@@ -280,6 +285,8 @@ export function EntryHeader({
   const [invalid, setInvalid] = useState<EntryValidationFailure>()
   const [moving, setMoving] = useState<MoveTargets>()
   const [removing, setRemoving] = useState<EntryHeaderRemoval>()
+  const [scheduling, setScheduling] = useAtom(localeData.scheduling)
+  const openScheduling = useSetAtom(localeData.openScheduling)
 
   function runAction(action: () => void | Promise<void>) {
     startTransition(async () => {
@@ -486,6 +493,39 @@ export function EntryHeader({
     isUnpublished,
     untranslated
   })
+  const scheduleActions = entryScheduleActions({
+    access,
+    activeStatus,
+    canDelete: activeVersion.seeded === null,
+    canMove: false,
+    canPublishParents,
+    draftsEnabled: Boolean(config.enableDrafts),
+    hasPublishedVersion: versions.has('published'),
+    schedulingEnabled: Boolean(config.enableScheduling),
+    isDirty,
+    isMediaFile,
+    isMediaLibrary: isFolder,
+    isParentUnpublished,
+    isRevision,
+    isUnpublished,
+    untranslated
+  })
+  if (scheduleActions.publish)
+    menuItems.push({
+      id: 'schedule-publish',
+      label: schedules.publish ? 'Change scheduled publish…' : 'Publish later…',
+      action: () => openScheduling('publish'),
+      icon: IcRoundSchedule
+    })
+  if (scheduleActions.unpublish)
+    menuItems.push({
+      id: 'schedule-unpublish',
+      label: schedules.unpublish
+        ? 'Change scheduled unpublish…'
+        : 'Unpublish later…',
+      action: () => openScheduling('unpublish'),
+      icon: IcRoundSchedule
+    })
   if (actions.removeDraft)
     menuItems.push({
       id: 'remove-draft',
@@ -620,6 +660,12 @@ export function EntryHeader({
         onPublish={runAction}
       />
       <MoveDialog targets={moving} onClose={() => setMoving(undefined)} />
+      <EntryScheduleDialog
+        scheduling={scheduling}
+        current={scheduling && schedules[scheduling.action]}
+        onClose={() => setScheduling(undefined)}
+        onSchedule={schedule}
+      />
       <RemoveDialog
         action={removing?.action ?? 'delete'}
         plan={removing?.plan}

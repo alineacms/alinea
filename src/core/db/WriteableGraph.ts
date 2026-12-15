@@ -27,6 +27,8 @@ import {
   type Operation,
   PublishOperation,
   type PublishQuery,
+  ScheduleOperation,
+  type ScheduleQuery,
   UnpublishOperation,
   type UnpublishQuery,
   UpdateOperation,
@@ -106,6 +108,14 @@ export abstract class WriteableGraph extends Graph {
 
   async archive(archive: ArchiveQuery): Promise<void> {
     await this.commit(new ArchiveOperation(archive))
+  }
+
+  /**
+   * Publish the draft or unpublish the published version at a later time,
+   * see `EntrySchedule`
+   */
+  async schedule(schedule: ScheduleQuery): Promise<void> {
+    await this.commit(new ScheduleOperation(schedule))
   }
 
   async move(query: MoveQuery) {

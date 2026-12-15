@@ -129,6 +129,13 @@ export function composeBackend(
     listUsers: call('listUsers'),
     createUser: call('createUser'),
     updateUser: call('updateUser'),
-    removeUser: call('removeUser')
+    removeUser: call('removeUser'),
+    // Optional: without a log the handler can't tell whether the task runs
+    ...(hasMethod('lastScheduleRun')
+      ? {
+          logScheduleRun: call('logScheduleRun'),
+          lastScheduleRun: call('lastScheduleRun')
+        }
+      : {})
   }
 }

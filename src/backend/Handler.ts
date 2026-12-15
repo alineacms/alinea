@@ -48,6 +48,12 @@ import {array, number, object, optional, string} from 'cito'
 import PLazy from 'p-lazy'
 import {InvalidCredentialsError, MissingCredentialsError} from './Auth.js'
 import {HandleAction} from './HandleAction.js'
+import type {
+  FailedScheduledChange,
+  ScheduledChange,
+  ScheduleStatus
+} from '#/core/EntrySchedule.js'
+import {dueSchedules} from './Schedule.js'
 import {proxyMediaUrl} from './api/ProxyMedia.js'
 import {applyPreview, decodePreviewRequest} from './resolver/ParsePreview.js'
 import {createThrottledSync, syncWait} from './util/Syncable.js'
@@ -453,25 +459,124 @@ export function createHandler({
           if (forwarded) return forwarded
         }
         expectJson()
-        let mutations = (await body) as ReadonlyArray<Mutation>
-        await sync(cnx, 'commit')
-        const adjusted = await hooks.beforeCommit?.({
-          mutations,
-          user: user.claims
+        const {claims} = user
+        // Schedules credit the user who sets them, not who the client names
+        const mutations = ((await body) as ReadonlyArray<Mutation>).map(
+          mutation => {
+            if (mutation.op !== 'schedule') return mutation
+            const {by: _, ...rest} = mutation
+            return claims.name && claims.email
+              ? {...rest, by: {name: claims.name, email: claims.email}}
+              : rest
+          }
+        )
+        const sha = await commit(mutations, claims, user.policy)
+        return Response.json({sha})
+      }
+
+      // Carry out the schedules that are due, eg. called by a cron job
+      if (
+        action === HandleAction.Schedule &&
+        (request.method === 'GET' || request.method === 'POST')
+      ) {
+        if (!cms.config.enableScheduling)
+          throw new HttpError(
+            ErrorCode.NotFound,
+            'Scheduled publishing is not enabled, see Config.enableScheduling'
+          )
+        // Only the api key runs it, so the commits go through the remote of
+        // the deployment rather than as a signed in user
+        if (userCtx && !context.isDev)
+          throw new HttpError(
+            ErrorCode.Forbidden,
+            'Run scheduled publishing with the api key'
+          )
+        await sync(cnx, 'schedule')
+        const ranAt = new Date().toISOString()
+        const done = Array<ScheduledChange>()
+        const failed = Array<FailedScheduledChange>()
+        for (const {user, change, mutation} of await dueSchedules(local)) {
+          try {
+            // Permissions were checked when the schedule was set. Another run
+            // or a change to the schedule meanwhile leaves nothing to commit.
+            const sha = await commit(
+              [mutation],
+              user,
+              async () => Policy.ALLOW_ALL,
+              true
+            )
+            if (sha) done.push(change)
+          } catch (error) {
+            const message =
+              error instanceof Error ? error.message : String(error)
+            console.error('Alinea could not carry out a schedule', error)
+            failed.push({...change, error: message})
+          }
+        }
+        // The dashboard warns when the task has not run for a while
+        try {
+          await cnx.logScheduleRun?.({ranAt, done, failed})
+        } catch (error) {
+          console.error('Alinea could not log the scheduled task', error)
+        }
+        return Response.json(
+          {done, failed},
+          {status: failed.length > 0 ? 500 : 200}
+        )
+      }
+
+      if (action === HandleAction.ScheduleStatus && request.method === 'GET') {
+        expectUser()
+        expectJson()
+        if (!cnx.lastScheduleRun)
+          return Response.json({logged: false} satisfies ScheduleStatus)
+        const lastRun = await cnx.lastScheduleRun().catch(error => {
+          console.error('Alinea could not read the scheduled task log', error)
+          return null
         })
+        // A log that can't be read tells nothing about the task
+        if (lastRun === null)
+          return Response.json({logged: false} satisfies ScheduleStatus)
+        // Only when and how it went: the entries it changed may not be
+        // readable by this user
+        const status: ScheduleStatus = {
+          logged: true,
+          lastRun: lastRun && {
+            ranAt: lastRun.ranAt,
+            failed: lastRun.failed.length
+          }
+        }
+        return Response.json(status)
+      }
+
+      /**
+       * Commit mutations as a user: on top of the latest content, retrying
+       * on top of commits that land meanwhile, and run the commit hooks
+       */
+      async function commit(
+        input: ReadonlyArray<Mutation>,
+        user: User,
+        createPolicy: () => Promise<Policy>,
+        // Scheduled changes can turn out to have nothing left to do
+        skipEmpty = false
+      ): Promise<string | undefined> {
+        let mutations = input
+        await sync(cnx, 'commit')
+        const adjusted = await hooks.beforeCommit?.({mutations, user})
         if (adjusted) mutations = adjusted
         const before = hooks.afterCommit
           ? await committedEntries(local, mutations)
           : []
-        const attempt = async (retry = 0): Promise<string> => {
+        const attempt = async (retry = 0): Promise<string | undefined> => {
           if (retry > 0) await sync(cnx, 'commit retry')
           // Granted from the content the commit is made on, which can hold
           // entries this server had not synced before, such as a new draft
-          const policy = await user.policy()
+          const policy = await createPolicy()
           const request = {
             ...(await local.request(mutations, policy)),
-            user: user.claims
+            user
           }
+          if (skipEmpty && request.changes.length === 0) return undefined
           let sha: string
           try {
             sha = (await cnx.write(request)).sha
@@ -495,13 +600,14 @@ export function createHandler({
           return sha
         }
         const sha = await attempt()
+        if (sha === undefined) return undefined
         try {
           if (hooks.afterCommit) {
             const entries = await committedEntries(local, mutations)
             await hooks.afterCommit({
               mutations,
               sha,
-              user: user.claims,
+              user,
               entries,
               removed: removedEntries(before, entries)
             })
@@ -509,7 +615,7 @@ export function createHandler({
         } catch (error) {
           console.error('Alinea afterCommit hook failed', error)
         }
-        return Response.json({sha})
+        return sha
       }
 
       // History
