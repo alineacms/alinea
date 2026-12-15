@@ -17,6 +17,7 @@ import {
   parseDraftKey
 } from '#/core/Draft.js'
 import type {EntryRecord} from '#/core/EntryRecord.js'
+import type {ScheduleRun} from '#/core/EntrySchedule.js'
 import {HttpError} from '#/core/HttpError.js'
 import {ShaMismatchError} from '#/core/source/ShaMismatchError.js'
 import {ReadonlyTree, type Tree} from '#/core/source/Tree.js'
@@ -62,6 +63,26 @@ export class CloudRemote extends OAuth2 implements RemoteConnection {
 
   async capabilities() {
     return {users: false}
+  }
+
+  async logScheduleRun(run: ScheduleRun): Promise<void> {
+    await parseOutcome<unknown>(
+      fetch(
+        cloudConfig.schedule,
+        json({
+          method: 'POST',
+          headers: bearer(this.#context),
+          body: JSON.stringify(run)
+        })
+      )
+    )
+  }
+
+  async lastScheduleRun(): Promise<ScheduleRun | undefined> {
+    const run = await parseOutcome<ScheduleRun | null>(
+      fetch(cloudConfig.schedule, json({headers: bearer(this.#context)}))
+    )
+    return run ?? undefined
   }
 
   async getTreeIfDifferent(sha: string): Promise<ReadonlyTree | undefined> {

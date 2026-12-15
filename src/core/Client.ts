@@ -18,6 +18,7 @@ import {
 import type {Mutation} from './db/Mutation.js'
 import type {Draft, DraftKey} from './Draft.js'
 import type {EntryRecord} from './EntryRecord.js'
+import type {ScheduleStatus} from './EntrySchedule.js'
 import type {AnyQueryResult, GraphQuery} from './Graph.js'
 import {HttpError} from './HttpError.js'
 import {OutdatedDashboardError} from './OutdatedDashboardError.js'
@@ -219,6 +220,12 @@ export class Client implements LocalConnection {
       {...this.#options, applyAuth, unauthorized},
       this.#outdated
     )
+  }
+
+  scheduleStatus(): Promise<ScheduleStatus> {
+    return this.#requestJson({
+      action: HandleAction.ScheduleStatus
+    }).then<ScheduleStatus>(this.#failOnHttpError)
   }
 
   // History

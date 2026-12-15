@@ -1,4 +1,5 @@
-import type {EntryStatus} from '../Entry.js'
+import type {EntryAuditUser, EntryStatus} from '../Entry.js'
+import type {ScheduleAction} from '../EntrySchedule.js'
 
 export type Mutation =
   | CreateMutation
@@ -8,6 +9,7 @@ export type Mutation =
   | PublishMutation
   | UnpublishMutation
   | ArchiveMutation
+  | ScheduleMutation
   | UploadFileMutation
   | RemoveFileMutation
 
@@ -46,12 +48,31 @@ export interface PublishMutation {
   id: string
   locale: string | null
   status: 'draft' | 'archived'
+  /** Carries out the schedule of the draft, see `EntrySchedule` */
+  scheduled?: boolean
 }
 
 export interface UnpublishMutation {
   op: 'unpublish'
   id: string
   locale: string | null
+  /** Carries out the schedule of the published version */
+  scheduled?: boolean
+}
+
+/**
+ * Sets when the draft is published or the published version is unpublished,
+ * or clears it with `at: null`
+ */
+export interface ScheduleMutation {
+  op: 'schedule'
+  id: string
+  locale: string | null
+  action: ScheduleAction
+  /** ISO date and time */
+  at: string | null
+  /** Who schedules it, the handler sets the user who commits */
+  by?: EntryAuditUser
 }
 
 export interface ArchiveMutation {

@@ -708,6 +708,13 @@ function mutationSummary(
         title: titleForMutation(mutation, rows),
         locale: mutation.locale
       }
+    case 'schedule':
+      return {
+        op: mutation.at === null ? 'unschedule' : 'schedule',
+        target: mutation.id,
+        title: titleForMutation(mutation, rows),
+        locale: mutation.locale
+      }
     case 'move':
       return {
         op: mutation.op,

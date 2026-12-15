@@ -7,7 +7,7 @@ import {
   writeFile
 } from 'node:fs/promises'
 import {tmpdir} from 'node:os'
-import {dirname, join} from 'node:path'
+import {dirname, join, normalize} from 'node:path'
 import {Config} from '#/index.js'
 import {suite} from '@alinea/suite'
 import {DevDB} from './DevDB.js'
@@ -58,7 +58,8 @@ test('links media files on disk under their public file URL', async () => {
 
     test.is(await linkMediaFiles(rootDir, db), 1)
     const link = join(rootDir, 'public/admin/file/present.jpg')
-    test.is(await readlink(link), '../../media/present.a1.jpg')
+    // Windows stores the relative target with its own separators
+    test.is(await readlink(link), normalize('../../media/present.a1.jpg'))
     test.is(await readFile(link, 'utf8'), 'image')
     await test.throws(() =>
       readFile(join(rootDir, 'public/admin/file/missing.jpg'))

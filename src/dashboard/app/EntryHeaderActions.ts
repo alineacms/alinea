@@ -58,6 +58,47 @@ export interface EntryHeaderActions {
   unpublish: boolean
 }
 
+export interface EntryScheduleActionState extends EntryHeaderActionState {
+  /** The entry has a published version in the language shown */
+  hasPublishedVersion: boolean
+  /** See Config.enableScheduling */
+  schedulingEnabled: boolean
+}
+
+/** Which versions can be scheduled to publish or unpublish */
+export interface EntryScheduleActions {
+  publish: boolean
+  unpublish: boolean
+}
+
+export function entryScheduleActions({
+  access,
+  activeStatus,
+  canPublishParents,
+  draftsEnabled,
+  hasPublishedVersion,
+  isDirty,
+  isMediaFile,
+  isMediaLibrary,
+  isRevision,
+  schedulingEnabled,
+  untranslated
+}: EntryScheduleActionState): EntryScheduleActions {
+  const available =
+    schedulingEnabled &&
+    access.publish &&
+    draftsEnabled &&
+    !isRevision &&
+    !isDirty &&
+    !untranslated &&
+    !isMediaFile &&
+    !isMediaLibrary
+  return {
+    publish: available && activeStatus === 'draft' && canPublishParents,
+    unpublish: available && hasPublishedVersion
+  }
+}
+
 export function entryDirtyActions(
   canPublish: boolean,
   canSaveDraft: boolean

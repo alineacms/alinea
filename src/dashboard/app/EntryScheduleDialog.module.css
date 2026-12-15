@@ -1,0 +1,15 @@
+.EntryScheduleDialog-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.EntryScheduleDialog-error {
+  margin-top: 0.75rem;
+  color: var(--alinea-danger);
+}
+
+.EntryScheduleDialog-warning {
+  margin-top: 1rem;
+}

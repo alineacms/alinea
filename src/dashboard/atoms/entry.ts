@@ -5,6 +5,11 @@ import type {EntryReference} from '#/core/db/EntryReference.js'
 import {Entry, EntryStatus, entryStatuses} from '#/core/Entry.js'
 import type {Order} from '#/core/Graph.js'
 import {createRecord, parseRecord} from '#/core/EntryRecord.js'
+import {
+  EntrySchedule,
+  type ScheduleAction,
+  type ScheduleStatus
+} from '#/core/EntrySchedule.js'
 import {Field} from '#/core/Field.js'
 import {getRoot, getType, getWorkspace} from '#/core/Internal.js'
 import {mediaAltText} from '#/core/media/MediaAltField.js'
@@ -37,6 +42,12 @@ import {requestUploadsAtom} from './upload.js'
 import {policyAtom, userAtom} from './user.js'
 import {atomWithPending, dispense, loader} from './utils.js'
 import {keptEditsAtom} from './version.js'
+
+export interface EntryScheduling {
+  action: ScheduleAction
+  /** Unknown when the backend could not tell */
+  status?: ScheduleStatus
+}
 
 interface EntryData {
   id: string
@@ -716,6 +727,40 @@ export class EntryLocaleAtoms {
       status: 'archived'
     })
   })
+  /** When the draft is published and the published version unpublished */
+  schedules = atom(get => {
+    const versions = get(this.versions)
+    const draft = versions.get('draft')
+    const published = versions.get('published')
+    return {
+      publish: draft && EntrySchedule.read(draft.data, 'publish'),
+      unpublish: published && EntrySchedule.read(published.data, 'unpublish')
+    }
+  })
+  /** The schedule the dialog sets, with how the scheduled task is doing */
+  scheduling = atom<EntryScheduling | undefined>(undefined)
+  /** Open the schedule dialog once the status of the task is known */
+  openScheduling = atom(null, async (get, set, action: ScheduleAction) => {
+    const status = await get(clientAtom)
+      .scheduleStatus?.()
+      .catch(() => undefined)
+    set(this.scheduling, {action, status})
+  })
+  /** Set or clear (with null) when a version changes status on its own */
+  schedule = atom(
+    null,
+    async (get, _set, action: ScheduleAction, at: Date | null) => {
+      const entry = this.#activeEntry(get)
+      get(policyAtom).assert(Permission.Publish, entry)
+      await get(graphAtom).schedule({
+        id: this.entry.id,
+        locale: this.requestedLocale,
+        action,
+        at,
+        user: get(userAtom)
+      })
+    }
+  )
   replaceFile = atom(null, async (get, set, file: File) => {
     const entry = this.#activeEntry(get)
     const policy = get(policyAtom)
