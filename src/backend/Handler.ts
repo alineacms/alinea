@@ -1,3 +1,14 @@
+import {
+  type FormAccess,
+  type FormRequestOptions,
+  databaseStore,
+  editorPermission,
+  handleFormRequest,
+  isFormRequest,
+  isVisitorRequest
+} from '#/backend/FormRequests.js'
+import {removeFiles} from '#/backend/FormSubmit.js'
+import {hasForm} from '#/backend/FormLoad.js'
 import {JWTPreviews} from '#/backend/util/JWTPreviews.js'
 import {CloudRemote} from '#/cloud/CloudRemote.js'
 import {
@@ -19,6 +30,7 @@ import {
 import type {LocalStore} from '#/core/db/LocalStore.js'
 import {loggedSync} from '#/core/db/SyncStats.js'
 import type {DashboardEntry} from '#/core/DashboardEntry.js'
+import type {FormsOptions} from '#/core/Forms.js'
 import {
   committedEntries,
   type RemovedEntry,
@@ -93,10 +105,19 @@ export interface HandlerOptions extends HandlerHooks {
   remote?: (context: RequestContext) => RemoteConnection
   /** Log why and how long each sync took, for a deployed handler */
   logSyncs?: boolean
+  /** How submissions of forms are handled, eg. the mailer of their mails */
+  forms?: FormsOptions
   forwardMutations?(
     request: Request,
     context: AuthedContext
   ): Promise<Response | undefined>
+  /**
+   * Hands the requests about forms to another handler, as the dev server
+   * does to let the app answer them with its own options. Requests of
+   * editors are checked here first.
+   * @internal
+   */
+  forwardForms?(request: Request): Promise<Response>
 }
 
 export function createHandler({
@@ -104,10 +125,15 @@ export function createHandler({
   remote = context => new CloudRemote(context, cms.config),
   db,
   forwardMutations,
+  forwardForms,
   logSyncs = false,
+  forms,
   ...hooks
 }: HandlerOptions): Handler {
   const throttle = createThrottledSync()
+  // Submissions are kept in forms.database when it is set, eg. for content
+  // on alinea.cloud, otherwise by the backend
+  const ownStore = databaseStore(forms)
   // The config this handler was generated with, read once: its database is
   // replaced by the next deploy rather than changed
   let builtWith: Promise<string | undefined> | undefined
@@ -187,6 +213,81 @@ export function createHandler({
       const params = url.searchParams
       const auth = params.get('auth')
       let cnx = remote(context)
+      const submissions = () => ownStore ?? cnx
+      /** The ids of entries with a form that the mutations remove */
+      async function removedForms(
+        mutations: ReadonlyArray<Mutation>
+      ): Promise<Array<string>> {
+        const ids = new Set(
+          mutations.flatMap(mutation =>
+            mutation.op === 'remove' && mutation.id ? [mutation.id] : []
+          )
+        )
+        const result = Array<string>()
+        for (const id of ids) {
+          const type = await local.first({
+            id,
+            status: 'all',
+            select: Entry.type
+          })
+          if (type && hasForm(cms.config.schema[type])) result.push(id)
+        }
+        return result
+      }
+      /** The submissions of form entries that were removed go with them */
+      async function removeSubmissionsOf(removed: Array<string>) {
+        const api = submissions()
+        if (removed.length === 0 || !api.deleteSubmission) return
+        for (const id of removed) {
+          // Removing a draft or a translation leaves the entry
+          const left = await local.first({id, status: 'all', select: Entry.id})
+          if (left) continue
+          try {
+            await removeFiles(
+              forms ?? {},
+              await api.deleteSubmission.call(api, id)
+            )
+          } catch (error) {
+            console.error('Alinea could not remove submissions', error)
+          }
+        }
+      }
+      /**
+       * The languages of the form entry the editor may do this with, as
+       * a role can be limited to some of them
+       */
+      async function authorize(
+        entryId: string,
+        permission: Permission
+      ): Promise<FormAccess> {
+        const user = expectUser()
+        const versions = await local.find({
+          id: entryId,
+          status: 'preferPublished',
+          select: historyResource
+        })
+        if (versions.length === 0)
+          throw new HttpError(ErrorCode.NotFound, 'Entry not found')
+        const policy = await user.policy()
+        const allowed = versions.filter(version =>
+          policy.check(permission, version)
+        )
+        if (allowed.length === 0) policy.assert(permission, versions[0])
+        if (allowed.length === versions.length) return 'all'
+        return allowed.map(version => version.locale)
+      }
+      function formOptions(): FormRequestOptions {
+        return {
+          config: cms.config,
+          graph: local,
+          api: submissions(),
+          forms: forms ?? {},
+          secret: context.apiKey,
+          handlerUrl: context.handlerUrl,
+          dev: context.isDev,
+          authorize
+        }
+      }
       let userCtx: AuthedContext | undefined
       if (auth) {
         return await cnx.authenticate(request, {
@@ -310,6 +411,17 @@ export function createHandler({
         const entryId = url.searchParams.get('entryId')
         if (entryId && cnx.previewUpload)
           return await cnx.previewUpload(entryId)
+      }
+
+      // Visitors send answers and files of a form from their browser,
+      // without credentials
+      if (isVisitorRequest(request)) {
+        if (forwardForms) return await forwardForms(request)
+        // Answers are checked against the form as it is published now
+        if (params.get('action') !== HandleAction.FormUpload)
+          await periodicSync(cnx, cms.config.syncInterval)
+        const response = await handleFormRequest(request, formOptions())
+        if (response) return response
       }
 
       try {
@@ -437,6 +549,28 @@ export function createHandler({
         return Response.json((await local.resolve(query)) ?? null)
       }
 
+      // Forms: the answers and uploads the site sends, the submissions
+      // editors read. The dev server checks editors and lets the app answer.
+      if (isFormRequest(request)) {
+        if (forwardForms) {
+          const entryId = url.searchParams.get('entryId')
+          if (
+            entryId &&
+            (action === HandleAction.Submissions ||
+              action === HandleAction.SubmissionFile)
+          ) {
+            // The app does not see the editor, nor which languages they
+            // may work with, so they need to be allowed in all of them
+            const access = await authorize(entryId, editorPermission(request))
+            if (access !== 'all')
+              throw new HttpError(ErrorCode.Unauthorized, 'Permission denied')
+          }
+          return await forwardForms(request)
+        }
+        await periodicSync(cnx, cms.config.syncInterval)
+        const response = await handleFormRequest(request, formOptions())
+        if (response) return response
+      }
       if (action === HandleAction.Mutate && request.method === 'POST') {
         const user = expectUser()
         if (await fromOutdatedDashboard(request, local))
@@ -454,6 +588,7 @@ export function createHandler({
         }
         expectJson()
         let mutations = (await body) as ReadonlyArray<Mutation>
+        const formsBefore = await removedForms(mutations)
         await sync(cnx, 'commit')
         const adjusted = await hooks.beforeCommit?.({
           mutations,
@@ -495,6 +630,7 @@ export function createHandler({
           return sha
         }
         const sha = await attempt()
+        await removeSubmissionsOf(formsBefore)
         try {
           if (hooks.afterCommit) {
             const entries = await committedEntries(local, mutations)

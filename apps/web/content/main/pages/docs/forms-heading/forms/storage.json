@@ -1,0 +1,786 @@
+{
+  "_id": "3LuGkr9e1G4xeMby22aucMTJ3aI",
+  "_type": "Doc",
+  "_index": "a5",
+  "title": "Storage and security",
+  "navigationTitle": "",
+  "body": [
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "Your handler receives the answers of every form, checks them, stores them and sends the mails. This page covers the options it takes for forms, where answers and files end up and how the handler keeps out spam and abuse."
+        }
+      ]
+    },
+    {
+      "_type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "_type": "text",
+          "text": "Handler options"
+        }
+      ],
+      "_anchor": "handler-options"
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "Pass the options for forms to `createHandler` as `forms`:"
+        }
+      ]
+    },
+    {
+      "_type": "bulletList",
+      "content": [
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "`mailer`: sends the notification mails, see "
+                },
+                {
+                  "_type": "text",
+                  "text": "Submissions and notifications",
+                  "marks": [
+                    {
+                      "_type": "link",
+                      "_id": "3LELtYsYAoxx1zEXh1PmCqdhKhc",
+                      "_link": "entry",
+                      "_entry": "3Lf4oNQOoY5pazp5OkF4CS2FPCu"
+                    }
+                  ]
+                },
+                {
+                  "_type": "text",
+                  "text": "."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "`database`: where submissions are stored when the backend has no database of its own, for example with Alinea Cloud."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "`files`: keeps uploaded files outside the database, for example in an S3 bucket."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "`onSubmit`: called once a submission is stored, for example to send it on to a CRM."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "`rateLimit`: how many submissions and files a form takes per hour, overall and per visitor, or `false` to not limit."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "`visitor`: who sends answers, to limit how often one visitor does, see Rate limits below."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "`verify`: checks the visitor before their answers are taken, for example with a captcha."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "`prepare`: changes the answers before they are checked and stored."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_type": "CodeBlock",
+      "_id": "3LdZysffaIRD3DzQshAJjm73na5",
+      "code": "import {cms} from '@/cms'\nimport {formFiles} from 'alinea/backend'\nimport {createHandler} from 'alinea/next'\nimport {Resend} from 'resend'\n\nconst resend = new Resend(process.env.RESEND_API_KEY)\n\nconst handler = createHandler({\n  cms,\n  forms: {\n    mailer: mail =>\n      resend.emails.send({from: 'My site <forms@example.com>', ...mail}),\n    files: formFiles.s3({\n      bucket: 'my-site-form-files',\n      region: 'eu-west-1',\n      accessKeyId: process.env.S3_ACCESS_KEY_ID!,\n      secretAccessKey: process.env.S3_SECRET_ACCESS_KEY!\n    }),\n    rateLimit: {submissions: 100, uploads: 200}\n  }\n})\n\nexport const GET = handler\nexport const POST = handler",
+      "fileName": "app/(alinea)/api/cms/route.ts",
+      "language": "tsx",
+      "compact": false
+    },
+    {
+      "_type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "_type": "text",
+          "text": "Where submissions are stored"
+        }
+      ],
+      "_anchor": "where-submissions-are-stored"
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "Submissions are stored in a database, in four tables that are created the first time they are used: `alinea_submission` for the answers, `alinea_form_version` for each version of a form that answers were sent with, `alinea_submission_file` for uploaded files and `alinea_submission_answer` for a hash of each answer to a unique input, which the database keeps from being stored twice. In Postgres, row level security is turned on for them, so they aren't exposed through an API such as the one of Supabase."
+        }
+      ]
+    },
+    {
+      "_type": "bulletList",
+      "content": [
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "Self-hosted",
+                  "marks": [
+                    {
+                      "_type": "bold"
+                    }
+                  ]
+                },
+                {
+                  "_type": "text",
+                  "text": ": the backend keeps submissions in the database it already has, see "
+                },
+                {
+                  "_type": "text",
+                  "text": "Self-hosted",
+                  "marks": [
+                    {
+                      "_type": "link",
+                      "_id": "3LeRpz2nmixOd3YjIgHHL8oEdHc",
+                      "_link": "entry",
+                      "_entry": "2YlEGKqhO4mqRqEwQexeqRI8Jfu"
+                    }
+                  ]
+                },
+                {
+                  "_type": "text",
+                  "text": "."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "Alinea Cloud",
+                  "marks": [
+                    {
+                      "_type": "bold"
+                    }
+                  ]
+                },
+                {
+                  "_type": "text",
+                  "text": ": your content is hosted, but submissions are not. Pass a database of your own as `forms.database`. It takes a `driver` and a `client`, like the `database` option of a self-hosted backend. A self-hosted backend uses it too when you pass it."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_type": "CodeBlock",
+      "_id": "3LDK3NBofdRqjrli8yJEBhFAAjL",
+      "code": "import {cms} from '@/cms'\nimport {createHandler} from 'alinea/next'\nimport {Pool} from 'pg'\n\nconst handler = createHandler({\n  cms,\n  forms: {\n    database: {\n      driver: 'pg',\n      client: new Pool({connectionString: process.env.DATABASE_URL})\n    }\n  }\n})\n\nexport const GET = handler\nexport const POST = handler",
+      "fileName": "app/(alinea)/api/cms/route.ts",
+      "language": "tsx",
+      "compact": false
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "The drivers are `pg`, `@neondatabase/serverless`, `@vercel/postgres`, `mysql2`, `@libsql/client`, `d1`, `@electric-sql/pglite`, `sql.js` and `node:sqlite`. Without a database, sending a form fails with `Configure a database to store submissions`."
+        }
+      ]
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "During `alinea dev` your handler route answers forms as it does once deployed: `<Form>` sends answers and files to it from the browser, and the dev server hands it the requests of the Submissions tab after checking the editor may make them. The dev server and `cms.forms` send theirs to the address of your app in `baseUrl.development`, or of an absolute `handlerUrl`, and without either to a host on your own machine only. So all options of `forms` run locally, and there is no separate store for development. Point them at what you want to use locally, for example a SQLite file next to your app:"
+        }
+      ]
+    },
+    {
+      "_type": "CodeBlock",
+      "_id": "3Lw45SyTuYF13NX8XggdSOuC7y4",
+      "code": "import {cms} from '@/cms'\nimport {createHandler} from 'alinea/next'\nimport {DatabaseSync} from 'node:sqlite'\n\nconst handler = createHandler({\n  cms,\n  forms: {\n    database: {\n      driver: 'node:sqlite',\n      client: new DatabaseSync('.forms.sqlite')\n    }\n  }\n})",
+      "fileName": "app/(alinea)/api/cms/route.ts",
+      "language": "tsx",
+      "compact": false
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "Open the dashboard through your app, at `/admin`, to read submissions during development: that is how the dev server finds your route. `cms.forms` reaches your route at the address Next.js runs on, or `baseUrl.development` of your config."
+        }
+      ]
+    },
+    {
+      "_type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "_type": "text",
+          "text": "Files"
+        }
+      ],
+      "_anchor": "files"
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "Without `forms.files`, uploaded files are stored in the database with their submission, which suits small files only. Keep them in a bucket instead, with one of the storages of `formFiles` from `alinea/backend`:"
+        }
+      ]
+    },
+    {
+      "_type": "bulletList",
+      "content": [
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "`formFiles.s3({bucket, region, accessKeyId, secretAccessKey})` for S3, or a storage that speaks S3 such as R2 with `endpoint` and `forcePathStyle`. `prefix` is put before the key of each file, for example `form-files/`."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "`formFiles.supabase(supabase.storage.from('form-files'))` for a bucket of Supabase Storage, with a client that may write to it."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "Use a bucket of its own for form files, not the one of your media: media are public, the files visitors send are not. Keep it private, so nothing in it can be listed or read without a url the handler signs. The handler writes, reads and deletes in it: for S3 give its key `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on the bucket or its prefix, for R2 a token with Object Read & Write on that bucket, and for Supabase pass a client made with the service role key, which may use a private bucket without policies of its own. Visitors upload to it and editors who can read the form download from it, with short-lived urls the handler signs, and files are downloaded as attachments so browsers don't open them. An S3 or R2 bucket needs a CORS rule that allows PUT from your site with the headers `content-type` and `if-none-match`. You can also pass an object of your own with `write(key, content, type)`, `read(key)` and `remove(keys)`, and optionally `uploadUrl(key, size)` and `downloadUrl(key, name)` to sign those urls."
+        }
+      ]
+    },
+    {
+      "_type": "CodeBlock",
+      "_id": "3Mv9TIRNNnyv8VLk3yAcD1PIZ8a",
+      "code": "[\n  {\n    \"AllowedOrigins\": [\"https://www.example.com\"],\n    \"AllowedMethods\": [\"PUT\"],\n    \"AllowedHeaders\": [\"content-type\", \"if-none-match\"],\n    \"MaxAgeSeconds\": 3600\n  }\n]",
+      "fileName": "cors.json",
+      "language": "json",
+      "compact": false
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "The handler checks each file before it accepts it:"
+        }
+      ]
+    },
+    {
+      "_type": "bulletList",
+      "content": [
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "Its name must fit the accepted files of the input, when the input sets them. A type such as `image/*` is matched by the extension of the name, not by the type the browser says it has, and mails attach a file as the type of its extension."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "It must be no larger than the maximum size of the input, and no larger than `maxUploadSize` of your config. Without either, the limit is 10 MB."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "It must be the size that was said when the ticket was asked for."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "Its first bytes must fit its extension, so a script can't pass for a document. This is checked for `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.pdf`, `.zip`, `.docx`, `.xlsx`, `.pptx`, `.odt`, `.ods`, `.txt` and `.csv`. Other extensions are let through, limit them with the accepted files of the input."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "Tickets to upload a file are signed with your API key and are valid for 15 minutes, for one file input of one form. A file that is uploaded but never submitted is removed after a day, and so are files of inputs the rules hid by the time the form was sent. The files of a submission are removed from the database or bucket with it: when an editor deletes it, when it expires by Keep submissions and when its form entry is removed."
+        }
+      ]
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "With a bucket in `forms.files`, visitors upload straight to it and editors download from it. Otherwise uploads pass through your handler route, so the limits of your host on the size of a request apply. On Vercel a function receives at most 4.5 MB, keep the maximum size of file inputs below that."
+        }
+      ]
+    },
+    {
+      "_type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "_type": "text",
+          "text": "Spam"
+        }
+      ],
+      "_anchor": "spam"
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "Every form rendered with `<Form>` has a honeypot input that people don't see, and records when it was shown. The handler takes answers with the honeypot filled in, or sent within two seconds of the form showing, for a bot. Bots are told their answers were sent, so they don't try again, but nothing is stored or mailed. The server logs why answers were taken for spam, and in development the form shows the reason instead, so a test that seems to work doesn't silently save nothing."
+        }
+      ]
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "To check visitors further, for example with a captcha, pass `verify`. It receives the `request` of the visitor's browser, the `entryId` and `locale` of the form and the answers as `data`, a FormData. The body of the request is read already: read the answers from `data`. When it returns `false`, the answers aren't taken and the visitor sees `Your answers could not be verified`. For example, with the token of a captcha the form sends along:"
+        }
+      ]
+    },
+    {
+      "_type": "CodeBlock",
+      "_id": "3MxbZL5SZR8y00Jev2N5a6pRNfn",
+      "code": "import {cms} from '@/cms'\nimport {verifyCaptcha} from '@/captcha'\nimport {createHandler} from 'alinea/next'\n\nconst handler = createHandler({\n  cms,\n  forms: {\n    verify: ({data}) => verifyCaptcha(data.get('captcha-token'))\n  }\n})",
+      "fileName": "app/(alinea)/api/cms/route.ts",
+      "language": "tsx",
+      "compact": false
+    },
+    {
+      "_type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "_type": "text",
+          "text": "Rate limits"
+        }
+      ],
+      "_anchor": "rate-limits"
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "One visitor may send a form 20 times and upload 50 files to it per hour by default. The form itself takes everyone, so a busy sign-up that just opened doesn't turn people away. To cap a form as well, so a flood of answers can't fill your database or bucket, set `rateLimit: {submissions, uploads}`. Change what one visitor may send with `rateLimit: {perVisitor: {submissions, uploads}}`, or turn the limits off with `rateLimit: false`. Uploads are counted as their ticket is given and, when they pass through your handler, again as the browser sends them, so a script can't collect tickets first and upload them all. Once a visitor or a form took their share, they see a message asking to try again later."
+        }
+      ]
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "To tell visitors apart, the handler reads their IP address from the header Cloudflare, Vercel, Netlify or Fly set. On another host, pass `visitor`: a function that receives the request of the visitor's browser and returns anything that identifies them, such as their IP address. Use a header your host sets: a visitor can send `x-forwarded-for` themselves when nothing in front of your site replaces it. The handler only stores a hash of the visitor, made with your API key. When it can't tell who sends, it logs a warning and visitors aren't limited. Return `null` from `visitor` to not limit them on purpose."
+        }
+      ]
+    },
+    {
+      "_type": "CodeBlock",
+      "_id": "3MxbZF8QxsKHwxgUSE9OUQhFDSm",
+      "code": "const handler = createHandler({\n  cms,\n  forms: {\n    visitor: request => request.headers.get('x-real-ip')\n  }\n})",
+      "fileName": "app/(alinea)/api/cms/route.ts",
+      "language": "tsx",
+      "compact": false
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "Browsers only send answers to the handler from pages of your site: that of the handler, or the `baseUrl` of your config. When the site runs on another domain than the handler, add it with `origins`, for example `origins: ['https://example.com']`. Answers are read up to 256 KB, longer ones are refused before they're stored. Files don't count, they're uploaded on their own."
+        }
+      ]
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "Always set `visitor` once a form sends a mail to the address a visitor fills in, such as a confirmation. Without it, anyone can make your site mail a stranger's address as often as the form takes submissions."
+        }
+      ]
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "`visitor`, `verify` and `prepare` run for answers browsers send to the handler. When `<Form>` sends them to an `action` of your own, pass `visitor` and `verify` to `cms.forms.submit` instead, see "
+        },
+        {
+          "_type": "text",
+          "text": "Rendering on your site",
+          "marks": [
+            {
+              "_type": "link",
+              "_id": "3MxbZImrAtqTuNMwVpcxOlmPNyG",
+              "_link": "entry",
+              "_entry": "3LcYz2xic2qalTclBv16Tl2hMmR"
+            }
+          ]
+        },
+        {
+          "_type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "_type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "_type": "text",
+          "text": "Changing answers"
+        }
+      ],
+      "_anchor": "changing-answers"
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "`prepare` changes the answers before they are checked and stored. It receives the same event as `verify`: change `data` in place. For example, a form whose hidden input holds the id of a product can store the name of that product instead:"
+        }
+      ]
+    },
+    {
+      "_type": "CodeBlock",
+      "_id": "3MxbZMFohL2U4KSgK1u874wTJln",
+      "code": "import {cms} from '@/cms'\nimport {Query} from 'alinea'\nimport {createHandler} from 'alinea/next'\n\nconst handler = createHandler({\n  cms,\n  forms: {\n    async prepare({data}) {\n      const id = data.get('product')\n      if (typeof id !== 'string') return\n      const name = await cms.first({id, select: Query.title})\n      if (name) data.set('product', name)\n    }\n  }\n})",
+      "fileName": "app/(alinea)/api/cms/route.ts",
+      "language": "tsx",
+      "compact": false
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "The answers are checked after `prepare`, so what it sets must still pass the checks of its input."
+        }
+      ]
+    },
+    {
+      "_type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "_type": "text",
+          "text": "Sending answers on"
+        }
+      ],
+      "_anchor": "sending-answers-on"
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "`onSubmit` is called for every stored submission, with the `submission` and the `title` of its entry. The submission holds its `id`, the `entryId` of the form, its `locale`, the `values` by key, the `definition` of the form it was sent with, `createdAt` in seconds, the `page` it was sent from and the names of the mails that were sent as `notified`:"
+        }
+      ]
+    },
+    {
+      "_type": "CodeBlock",
+      "_id": "3LROBtaWHFHz3HgZHU3JIEJoUQR",
+      "code": "const handler = createHandler({\n  cms,\n  forms: {\n    async onSubmit({submission, title}) {\n      await fetch(process.env.CRM_WEBHOOK_URL!, {\n        method: 'POST',\n        headers: {'content-type': 'application/json'},\n        body: JSON.stringify({form: title, answers: submission.values})\n      })\n    }\n  }\n})",
+      "fileName": "app/(alinea)/api/cms/route.ts",
+      "language": "tsx",
+      "compact": false
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "The visitor gets their answer once `onSubmit` is done, so keep it short. When it fails, the error is logged and the visitor isn't told: the submission is stored already."
+        }
+      ]
+    },
+    {
+      "_type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "_type": "text",
+          "text": "Validation"
+        }
+      ],
+      "_anchor": "validation"
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "Answers are always checked on the server, against the published version of the form, whatever the browser did. Inputs the rules hide or disable are left out, required inputs must be filled in, every answer must pass the checks of its input, choices must be one of the options and repeatable sections must have an allowed number of items. Entries in the FormData that aren't inputs of the form are left out. Each submission is stored with the version of the form it was checked against."
+        }
+      ]
+    },
+    {
+      "_type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "_type": "text",
+          "text": "Privacy"
+        }
+      ],
+      "_anchor": "privacy"
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "A submission holds the answers, the version of the form, when it was received, its language, the names of the mails sent for it, a hash of the visitor when `forms.visitor` told who sent it, and the page it was sent from. The page is stored without its query string, which can hold personal details. IP addresses aren't stored."
+        }
+      ]
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "Set "
+        },
+        {
+          "_type": "text",
+          "text": "Keep submissions",
+          "marks": [
+            {
+              "_type": "bold"
+            }
+          ]
+        },
+        {
+          "_type": "text",
+          "text": " on forms to remove submissions and their files after a time, see "
+        },
+        {
+          "_type": "text",
+          "text": "Submissions and notifications",
+          "marks": [
+            {
+              "_type": "link",
+              "_id": "3LofG0dTnXkPyG5vT30Da8nfRqg",
+              "_link": "entry",
+              "_entry": "3Lf4oNQOoY5pazp5OkF4CS2FPCu"
+            }
+          ]
+        },
+        {
+          "_type": "text",
+          "text": ". Expired submissions are removed when a form receives answers and when editors open the Submissions tab."
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "title": "",
+    "description": "",
+    "openGraph": {
+      "title": "",
+      "image": {},
+      "description": ""
+    }
+  }
+}

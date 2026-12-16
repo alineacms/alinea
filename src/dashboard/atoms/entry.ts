@@ -314,9 +314,14 @@ export class EntryLocaleAtoms {
     // An old URL belongs to the language it was published in
     if (isUntranslated && data) data = dataWithoutAliases(data)
     if (isUntranslated && data && this.requestedLocale) {
-      // Shared values are saved to every language, their links stay as they are
-      const shared = Type.sharedData(type, data) ?? {}
-      const own = fromEntries(entries(data).filter(([key]) => !(key in shared)))
+      // Shared values are saved to every language, their links stay as they
+      // are. Fields nested in an object localize their own links.
+      const own = fromEntries(
+        entries(data).filter(([key]) => {
+          const field = Type.field(type, key)
+          return !field || !Field.options(field).shared
+        })
+      )
       const linkIds = new Set(
         Type.references(type, own)
           .filter(reference => reference.linkType === 'entry')
@@ -358,6 +363,28 @@ export class EntryLocaleAtoms {
         : undefined
     return new ReactiveNode<object>(value, readOnly, edited)
   }
+  /**
+   * Brings the edits up to date with this language as it is saved now, eg.
+   * after saving another language wrote its shared fields into this one.
+   * Edits made since keep their changes.
+   */
+  refreshEditing = atom(null, async (get, set) => {
+    const editNode = await get(this.editNode)
+    if (editNode.readOnly || get(this.untranslated)) return
+    const entry = get(this.preferredEntry)
+    if (!entry.active) return
+    const config = get(configAtom)
+    const type = config.schema[entry.type]
+    if (!type) return
+    const saved = Type.withInitialValue(
+      type,
+      {...Type.initialValue(type), ...entry.data},
+      {fieldI18n: Config.fieldI18n(config, entry.workspace, entry.root)}
+    )
+    const checkpoint = get(editNode.checkpoint)
+    if (JSON.stringify(checkpoint) === JSON.stringify(saved)) return
+    set(editNode.rebase, {checkpoint, saved})
+  })
   richTextImages = atom(async get => {
     const entry = await get(this.selectedEntry)
     const config = get(configAtom)
@@ -819,6 +846,8 @@ export class EntryAtoms {
     get(this.data).parents.some(parent => parent.status === 'draft')
   )
   fieldI18n = atom(get => get(this.#settings).fieldI18n)
+  /** The locales of the root of the entry, none outside an i18n root */
+  rootLocales = atom(get => get(this.#settings).locales)
   preview = atom(get => get(this.#settings).preview)
   translationSourceLocales = atom(get => {
     const data = get(this.data)

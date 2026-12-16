@@ -64,7 +64,9 @@ function seoTab<Fields extends FieldsDefinition = {}>({
   fields = {} as Fields,
   title,
   description
-}: DocumentSeoOptions<Fields> = {}): Type<{metadata: MetadataField} & Fields> {
+}: DocumentSeoOptions<Fields> = {}): Type<
+  {metadata: MetadataField} & NoInfer<Fields>
+> {
   const metadata = createMetadata('Metadata', {
     title,
     description,
@@ -79,7 +81,7 @@ function seoTab<Fields extends FieldsDefinition = {}>({
 /** The Details tab of a document, with the details of the metadata field */
 function detailsTab<Fields extends FieldsDefinition = {}>({
   fields = {} as Fields
-}: DocumentDetailsOptions<Fields> = {}): Type<Fields> {
+}: DocumentDetailsOptions<Fields> = {}): Type<NoInfer<Fields>> {
   return tab('Details', {
     icon: IcRoundInfo,
     fields: {...fields, ...metadataDetails()}
