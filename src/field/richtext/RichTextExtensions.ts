@@ -12,7 +12,7 @@ import {
   type AnyExtension
 } from '@tiptap/core'
 import {Fragment, type Node as ProseMirrorNode, Slice} from '@tiptap/pm/model'
-import {GapCursor} from '@tiptap/pm/gapcursor'
+import {GapCursor, gapCursor} from '@tiptap/pm/gapcursor'
 import {Plugin, type Transaction} from '@tiptap/pm/state'
 import {dropPoint} from '@tiptap/pm/transform'
 import type {EditorView} from '@tiptap/pm/view'
@@ -96,6 +96,31 @@ const ImageWithoutNodeView = ImageWithReferenceAttributes.extend({
   addNodeView: null
 })
 const TableWithoutNodeView = Table.extend({addNodeView: null})
+
+// A click sets the selection through createSelectionBetween, also in a read
+// only editor, and the gap cursor plugin answers it with a gap cursor between
+// blocks. Only place a gap cursor while the editor is editable.
+const EditableGapcursor = Gapcursor.extend({
+  addProseMirrorPlugins() {
+    const plugin = gapCursor()
+    const props = plugin.spec.props ?? {}
+    const {createSelectionBetween} = props
+    return [
+      new Plugin({
+        ...plugin.spec,
+        props: {
+          ...props,
+          createSelectionBetween(view, $anchor, $head) {
+            if (!view.editable) return null
+            return (
+              createSelectionBetween?.call(plugin, view, $anchor, $head) ?? null
+            )
+          }
+        }
+      })
+    ]
+  }
+})
 
 function headingExtension(getEntryAnchors?: () => Iterable<string>) {
   return Heading.extend({
@@ -503,7 +528,7 @@ function createExtensions(
     Heading: headingExtension(getEntryAnchors),
     TextAlign: TextAlign.configure({types: ['heading', 'paragraph']}),
     Dropcursor,
-    Gapcursor,
+    Gapcursor: EditableGapcursor,
     Link: Link.configure({
       HTMLAttributes: {class: styles.RichTextExtensions.link()}
     }),
