@@ -93,7 +93,8 @@ export function composeBackend(
     },
     async capabilities() {
       return {
-        users: hasMethod('listUsers')
+        users: hasMethod('listUsers'),
+        shares: hasMethod('storeShare')
       }
     }
   }
@@ -129,6 +130,12 @@ export function composeBackend(
     listUsers: call('listUsers'),
     createUser: call('createUser'),
     updateUser: call('updateUser'),
-    removeUser: call('removeUser')
+    removeUser: call('removeUser'),
+    ...(hasMethod('storeShare') && {
+      getShare: call('getShare'),
+      findShare: call('findShare'),
+      storeShare: call('storeShare'),
+      removeShare: call('removeShare')
+    })
   }
 }

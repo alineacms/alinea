@@ -1,9 +1,11 @@
+import {MemoryShares} from '#/cli/serve/MemoryShares.js'
 import type {
   BackendCapabilities,
   LocalConnection,
   Revision
 } from '#/core/Connection.js'
 import type {LocalStore} from '#/core/db/LocalStore.js'
+import {createShareId} from '#/core/Share.js'
 import type {User, UserInput} from '#/core/User.js'
 import {localUser} from '#/core/User.js'
 
@@ -27,6 +29,7 @@ export function createTestConnection(
 ): LocalConnection {
   const currentUser: User = options.user ?? localUser
   let users = options.users?.slice() ?? [currentUser]
+  const shares = new MemoryShares()
   return {
     capabilities() {
       return Promise.resolve(options.capabilities ?? {users: true})
@@ -89,6 +92,25 @@ export function createTestConnection(
     },
     prepareUpload(file, metadata) {
       return db.prepareUpload(file, metadata)
+    },
+    getShare(entryId, locale) {
+      return shares.getShare(entryId, locale)
+    },
+    async createShare(entryId, locale) {
+      const existing = await shares.getShare(entryId, locale)
+      if (existing) return existing
+      const share = {
+        id: createShareId(),
+        entryId,
+        locale,
+        createdAt: Date.now(),
+        createdBy: currentUser.name
+      }
+      await shares.storeShare(share)
+      return share
+    },
+    removeShare(entryId, locale) {
+      return shares.removeShare(entryId, locale)
     }
   }
 }
