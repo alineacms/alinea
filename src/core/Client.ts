@@ -23,6 +23,7 @@ import type {AnyQueryResult, GraphQuery} from './Graph.js'
 import {HttpError} from './HttpError.js'
 import {OutdatedDashboardError} from './OutdatedDashboardError.js'
 import {getScope} from './Scope.js'
+import type {EntryShare, SharedEntry} from './Share.js'
 import {ReadonlyTree, type Tree} from './source/Tree.js'
 import type {GetBlobsOptions} from './source/Source.js'
 import type {User, UserInput} from './User.js'
@@ -308,6 +309,42 @@ export class Client implements LocalConnection {
         method: 'POST',
         body: JSON.stringify({...draft, draft: base64.stringify(draft.draft)})
       }
+    ).then<void>(res => this.#failOnHttpError(res, false))
+  }
+
+  // Share links
+
+  getShare(
+    entryId: string,
+    locale: string | null
+  ): Promise<EntryShare | undefined> {
+    return this.#requestJson({
+      action: HandleAction.Share,
+      entryId,
+      locale: locale ?? ''
+    })
+      .then<EntryShare | null>(this.#failOnHttpError)
+      .then(share => share ?? undefined)
+  }
+
+  /** The entry a share link shows, asked with the api key of the site */
+  sharedEntry(id: string): Promise<SharedEntry | undefined> {
+    return this.#requestJson({action: HandleAction.Share, id})
+      .then<SharedEntry | null>(this.#failOnHttpError)
+      .then(shared => shared ?? undefined)
+  }
+
+  createShare(entryId: string, locale: string | null): Promise<EntryShare> {
+    return this.#requestJson(
+      {action: HandleAction.Share},
+      {method: 'POST', body: JSON.stringify({entryId, locale})}
+    ).then<EntryShare>(this.#failOnHttpError)
+  }
+
+  removeShare(entryId: string, locale: string | null): Promise<void> {
+    return this.#requestJson(
+      {action: HandleAction.Share, entryId, locale: locale ?? ''},
+      {method: 'DELETE'}
     ).then<void>(res => this.#failOnHttpError(res, false))
   }
 

@@ -36,6 +36,12 @@ import {FileData} from '#/core/media/MediaTypes.js'
 import {assertUploadSize} from '#/core/media/UploadLimits.js'
 import {Permission, Policy, type Resource} from '#/core/Role.js'
 import {getScope} from '#/core/Scope.js'
+import {
+  createShareId,
+  type EntryShare,
+  type SharedEntry,
+  type ShareStore
+} from '#/core/Share.js'
 import {ShaMismatchError} from '#/core/source/ShaMismatchError.js'
 import {type RemoteSource, sourceFromTree} from '#/core/source/Source.js'
 import type {User, UserInput} from '#/core/User.js'
@@ -44,7 +50,7 @@ import {within} from '#/core/util/Async.js'
 import {isRecord} from '#/core/util/Objects.js'
 import {fileVersions} from '#/core/util/EntryFilenames.js'
 import {isAbsolute, normalize, relative} from '#/core/util/Paths.js'
-import {array, number, object, optional, string} from 'cito'
+import {array, nullable, number, object, optional, string} from 'cito'
 import PLazy from 'p-lazy'
 import {InvalidCredentialsError, MissingCredentialsError} from './Auth.js'
 import {HandleAction} from './HandleAction.js'
@@ -61,6 +67,11 @@ import {createThrottledSync, syncWait} from './util/Syncable.js'
 const PrepareBody = object({
   filename: string,
   size: optional(number)
+})
+
+const ShareBody = object({
+  entryId: string,
+  locale: nullable(string)
 })
 
 export interface Handler {
@@ -652,6 +663,72 @@ export function createHandler({
         return Response.json(result ?? null)
       }
 
+      // Share links
+      if (action === HandleAction.Share) {
+        expectJson()
+        const shares = isShareStore(cnx) ? cnx : undefined
+        if (!shares)
+          throw new HttpError(
+            ErrorCode.NotFound,
+            'This backend does not store share links'
+          )
+        // The site looks up the link a visitor opened with its api key, the
+        // dashboard manages the links of entries
+        const shareId = params.get('id')
+        if (request.method === 'GET' && shareId) {
+          const share = await shares.findShare(shareId)
+          if (!share) return Response.json(null)
+          await periodicSync(cnx, cms.config.syncInterval)
+          const entry = await local.first({
+            select: Entry,
+            id: share.entryId,
+            locale: share.locale,
+            status: 'preferDraft'
+          })
+          const shared: SharedEntry | null = entry ? {share, entry} : null
+          return Response.json(shared)
+        }
+        const user = expectUser()
+        const isPost = request.method === 'POST'
+        const {entryId, locale} = isPost
+          ? ShareBody(await body)
+          : {
+              entryId: string(params.get('entryId')),
+              locale: params.get('locale') || null
+            }
+        const entry = await local.first({
+          select: Entry,
+          id: entryId,
+          locale,
+          status: 'preferDraft'
+        })
+        if (!entry) throw new HttpError(ErrorCode.NotFound, 'Entry not found')
+        const policy = await user.policy()
+        if (request.method === 'GET') {
+          policy.assert(Permission.Read, entry)
+          return Response.json((await shares.getShare(entryId, locale)) ?? null)
+        }
+        // Who may edit the entry decides who sees its drafts
+        policy.assert(Permission.Update, entry)
+        if (isPost) {
+          const existing = await shares.getShare(entryId, locale)
+          if (existing) return Response.json(existing)
+          const share: EntryShare = {
+            id: createShareId(),
+            entryId,
+            locale,
+            createdAt: Date.now(),
+            createdBy: user.claims.name ?? user.claims.email
+          }
+          await shares.storeShare(share)
+          return Response.json(share)
+        }
+        if (request.method === 'DELETE') {
+          await shares.removeShare(entryId, locale)
+          return Response.json(null)
+        }
+      }
+
       // Syncable
 
       if (action === HandleAction.Tree && request.method === 'GET') {
@@ -835,6 +912,17 @@ function redirectFile(location: string, cacheControl: string): Response {
     status: 307,
     headers: {'cache-control': cacheControl, location}
   })
+}
+
+function isShareStore<T extends Partial<ShareStore>>(
+  cnx: T
+): cnx is T & ShareStore {
+  return (
+    typeof cnx.getShare === 'function' &&
+    typeof cnx.findShare === 'function' &&
+    typeof cnx.storeShare === 'function' &&
+    typeof cnx.removeShare === 'function'
+  )
 }
 
 function uploadPreviewEntryId(

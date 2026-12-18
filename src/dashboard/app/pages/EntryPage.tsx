@@ -37,7 +37,7 @@ import {
 } from '#/dashboard/atoms/nav.js'
 import type {ReactiveNode} from '#/dashboard/atoms/ReactiveNode.js'
 import {rootAtoms, type RootAtoms} from '#/dashboard/atoms/root.js'
-import {policyAtom} from '#/dashboard/atoms/user.js'
+import {canShareEntriesAtom, policyAtom} from '#/dashboard/atoms/user.js'
 import {openEditsAtom} from '#/dashboard/atoms/version.js'
 import {styler} from '@alinea/styler'
 import {useAtom, useAtomValueRaw, useSetAtom} from 'jotai'
@@ -110,8 +110,13 @@ export const entryPage = page(async (page, get) => {
     const copyTranslationSource = get(localeData.copyTranslationSource)
     const isSidebarOpen = get(entrySidebarOpen(Boolean(get(entry.preview))))
     const sidebar = await entrySidebar(get, entry, localeData, isSidebarOpen)
+    // A link shares the site preview of the draft, entries without one
+    // have nothing to show
+    const canShare =
+      get(entry.preview) === true && (await get(canShareEntriesAtom))
     return (
       <EntryEditorContent
+        canShare={canShare}
         entry={entry}
         copyTranslationSource={copyTranslationSource}
         isSidebarOpen={Boolean(sidebar && isSidebarOpen)}
@@ -236,6 +241,7 @@ function EntryViewToggle({entry, page}: EntryViewToggleProps) {
 }
 
 interface EntryEditorContentProps {
+  canShare: boolean
   page: Page
   entry: EntryAtoms
   copyTranslationSource: boolean
@@ -303,6 +309,7 @@ function EntryOverview({
 }
 
 function EntryEditorContent({
+  canShare,
   page,
   entry,
   copyTranslationSource,
@@ -474,6 +481,7 @@ function EntryEditorContent({
   const mainEditor = (
     <PageLayout className={styles.EntryEditor()}>
       <EntryHeader
+        canShare={canShare}
         controls={
           hasChildren || defaultView === 'overview' ? (
             <EntryViewToggle entry={entry} page={page} />

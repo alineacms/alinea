@@ -88,6 +88,35 @@ test('draft mode queries with the preview status unless one is given', async () 
   expect(statuses).toEqual(['preview', 'preferDraft'])
 })
 
+test('a share link shows its entry over published content', async () => {
+  process.env.NEXT_RUNTIME = 'edge'
+  const entry = {id: 'about', status: 'draft', url: '/about'}
+  const queries = Array<{status: unknown; preview: unknown}>()
+  handlerFetch = mock(async (input, init) => {
+    const action = new URL(String(input)).searchParams.get('action')
+    if (action === 'share') {
+      const id = new URL(String(input)).searchParams.get('id')
+      return Response.json(
+        id === 'link'
+          ? {share: {id, entryId: 'about', locale: null, createdAt: 0}, entry}
+          : null
+      )
+    }
+    const {status, preview} = JSON.parse(String(init?.body))
+    queries.push({status, preview})
+    return Response.json(null)
+  })
+  nextMocks.cookies = [{name: '@a/s', value: 'link'}]
+  await new NextCMS(Config.create({schema: {}, workspaces: {}})).resolve({})
+  // A removed link shows the published site, never all drafts
+  nextMocks.cookies = [{name: '@a/s', value: 'gone'}]
+  await new NextCMS(Config.create({schema: {}, workspaces: {}})).resolve({})
+  expect(queries).toEqual([
+    {status: 'published', preview: {entry, asPublished: true}},
+    {status: 'published', preview: undefined}
+  ])
+})
+
 test('skips syncing a bundled database for a matching preview content hash', async () => {
   const contentHash = 'matching-content-hash'
   const syncWith = mock(async () => contentHash)

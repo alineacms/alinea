@@ -26,6 +26,7 @@ import {trace} from '#/core/Trace.js'
 import {within} from '#/core/util/Async.js'
 import type {User} from '#/core/User.js'
 import type {PreviewStat} from '#/preview/widget.js'
+import {shareCookieName} from '#/core/Share.js'
 import {getPreviewPayloadFromCookies} from '#/preview/PreviewCookies.js'
 import {Headers} from '@alinea/iso'
 import PLazy from 'p-lazy'
@@ -191,6 +192,27 @@ export class NextCMS<
     const {cookies} = await import('next/headers.js')
     const cookie = await cookies()
     const payload = getPreviewPayloadFromCookies(cookie.getAll())
+    const shareId = cookie.get(shareCookieName)?.value
+    if (!payload && shareId) {
+      // A visitor of a share link sees the site published, with the latest
+      // draft of the shared entry in place of its published version. The
+      // link is looked up on every render so removing it ends the sharing.
+      const client = createClient(this.config, context)
+      const [shared] = await outcome(client.sharedEntry(shareId))
+      const preview: PreviewRequest | undefined = shared && {
+        entry: shared.entry,
+        asPublished: true
+      }
+      return {
+        context,
+        hasPreview: false,
+        isDraft,
+        isBuild,
+        isShared: true,
+        preview,
+        useLocalDb
+      }
+    }
     if (!payload)
       return {
         context,
@@ -263,9 +285,17 @@ export class NextCMS<
 
   async #resolve(query: GraphQuery, row: PreviewStat | undefined) {
     let status = query.status
-    const {context, hasPreview, isDraft, isBuild, preview, useLocalDb} =
-      await this.#applyPreview()
-    if (isDraft && !status) status = 'preview'
+    const {
+      context,
+      hasPreview,
+      isDraft,
+      isBuild,
+      isShared,
+      preview,
+      useLocalDb
+    } = await this.#applyPreview()
+    // Visitors of a share link see no other drafts than the shared one
+    if (isDraft && !status) status = isShared ? 'published' : 'preview'
     const request = {...query, preview, status}
     const client = createClient(this.config, context)
     if (row) row.source = useLocalDb ? 'database' : 'handler'
@@ -385,6 +415,8 @@ export class NextCMS<
   }: PreviewProps) => {
     const stats = await this.#renderStats()
     if (!stats) return null
+    // Visitors of a share link have no dashboard to edit in
+    if ((await this.#applyPreview()).isShared) return null
     const {default: dynamic} = await import('next/dynamic.js')
     const {isDev, handlerUrl} = await requestContext(this.config)
     const NextPreviews = dynamic(() => import('./previews.js'), {
@@ -423,7 +455,7 @@ function since(client: Client, from: string): RemoteSource {
   }
 }
 
-function createClient(config: Config, context: RequestContext) {
+export function createClient(config: Config, context: RequestContext) {
   return new Client({
     config,
     url: context.handlerUrl.href,
