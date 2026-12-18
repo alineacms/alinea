@@ -7,6 +7,7 @@ import type {
 } from '#/core/Connection.js'
 import {type Draft, type DraftKey} from '#/core/Draft.js'
 import {createId} from '#/core/Id.js'
+import type {EntryShare, ShareStore} from '#/core/Share.js'
 import type {User, UserInput} from '#/core/User.js'
 import {assert} from '#/core/util/Assert.js'
 import {basename, extname} from '#/core/util/Paths.js'
@@ -58,7 +59,17 @@ const BlobTable = table('alinea_blob', {
   usedAt: column.integer().notNull()
 })
 
-const tables = [UploadTable, UserTable, UserRoleTable, BlobTable]
+/** Links to the latest draft of an entry, see `EntryShare` */
+const ShareTable = table('alinea_share', {
+  id: column.varchar(undefined, {length: 32}).primaryKey(),
+  entryId: column.varchar(undefined, {length: 27}).notNull(),
+  /** The locale, or an empty string for an entry without one */
+  locale: column.varchar(undefined, {length: 64}).notNull(),
+  createdAt: column.integer().notNull(),
+  createdBy: column.text()
+})
+
+const tables = [UploadTable, UserTable, UserRoleTable, BlobTable, ShareTable]
 
 /** Parameters bound per statement: D1 allows 100, the fewest of all drivers. */
 const maxParams = 100
@@ -83,7 +94,9 @@ const selectUser = {
   )
 }
 
-export class DatabaseApi implements DraftsApi, UploadsApi, UserApi, BlobStore {
+export class DatabaseApi
+  implements DraftsApi, UploadsApi, UserApi, BlobStore, ShareStore
+{
   #context: RequestContext
   #db: Promise<Database>
 
@@ -98,6 +111,67 @@ export class DatabaseApi implements DraftsApi, UploadsApi, UserApi, BlobStore {
 
   async storeDraft(draft: Draft): Promise<void> {
     throw new Error('Not longer supported')
+  }
+
+  async getShare(
+    entryId: string,
+    locale: string | null
+  ): Promise<EntryShare | undefined> {
+    const db = await this.#db
+    const row = await db
+      .select()
+      .from(ShareTable)
+      .where(
+        and(
+          eq(ShareTable.entryId, entryId),
+          eq(ShareTable.locale, locale ?? '')
+        )
+      )
+      .get()
+    return row ? shareFromRow(row) : undefined
+  }
+
+  async findShare(id: string): Promise<EntryShare | undefined> {
+    const db = await this.#db
+    const row = await db
+      .select()
+      .from(ShareTable)
+      .where(eq(ShareTable.id, id))
+      .get()
+    return row ? shareFromRow(row) : undefined
+  }
+
+  async storeShare(share: EntryShare): Promise<void> {
+    const db = await this.#db
+    await db.transaction(async tx => {
+      await tx
+        .delete(ShareTable)
+        .where(
+          and(
+            eq(ShareTable.entryId, share.entryId),
+            eq(ShareTable.locale, share.locale ?? '')
+          )
+        )
+      await tx.insert(ShareTable).values({
+        id: share.id,
+        entryId: share.entryId,
+        locale: share.locale ?? '',
+        createdAt: Math.floor(share.createdAt / 1000),
+        createdBy: share.createdBy ?? null
+      })
+    })
+  }
+
+  async removeShare(entryId: string, locale: string | null): Promise<void> {
+    const db = await this.#db
+    await db
+      .delete(ShareTable)
+      .where(
+        and(
+          eq(ShareTable.entryId, entryId),
+          eq(ShareTable.locale, locale ?? '')
+        )
+      )
   }
 
   async prepareUpload(file: string): Promise<UploadResponse> {
@@ -291,6 +365,25 @@ export class DatabaseApi implements DraftsApi, UploadsApi, UserApi, BlobStore {
         return {userId, role}
       })
     )
+  }
+}
+
+interface ShareRow {
+  id: string
+  entryId: string
+  locale: string
+  createdAt: number
+  createdBy: string | null
+}
+
+function shareFromRow(row: ShareRow): EntryShare {
+  return {
+    id: row.id,
+    entryId: row.entryId,
+    locale: row.locale || null,
+    // Stored in seconds: a 32 bit integer column holds those until 2038
+    createdAt: row.createdAt * 1000,
+    createdBy: row.createdBy ?? undefined
   }
 }
 

@@ -8,6 +8,7 @@ export enum HandleAction {
   Draft = 'draft',
   History = 'history',
   PreviewToken = 'previewToken',
+  Share = 'share',
   Mutate = 'mutate',
   Upload = 'upload',
   Tree = 'tree',

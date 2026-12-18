@@ -25,7 +25,8 @@ import type {Mutation} from '#/core/db/Mutation.js'
 import type {User} from '#/core/User.js'
 import {trace} from '#/core/Trace.js'
 import PLazy from 'p-lazy'
-import {NextCMS} from './cms.js'
+import {shareCookieName} from '#/core/Share.js'
+import {createClient, NextCMS} from './cms.js'
 import {requestContext} from './context.js'
 import {revalidateContentSha} from './syncCheck.js'
 
@@ -174,10 +175,14 @@ export function createHandlerWithDatabase(
         })
       const {searchParams} = url
       const previews = new JWTPreviews(context.apiKey)
+      const shareId = searchParams.get('share')
+      if (shareId) return await openShare(shareId, request, context)
       const previewToken = searchParams.get('preview')
       if (previewToken) {
-        const {draftMode} = await import('next/headers')
+        const {cookies, draftMode} = await import('next/headers')
         const dm = await draftMode()
+        // Previewing from the dashboard shows all drafts again
+        ;(await cookies()).delete(shareCookieName)
         // The token bootstraps draft mode. Once its cookie is present, the
         // browser session no longer depends on the short-lived token.
         if (!dm.isEnabled) await previews.verify(previewToken)
@@ -204,6 +209,43 @@ export function createHandlerWithDatabase(
       return new Response('Internal server error', {status: 500})
     }
   }
+  /**
+   * A share link turns on draft mode for the visitor and remembers the link
+   * in a cookie, then opens the shared entry. Renders look the link up again,
+   * see `NextCMS`, so it stops working once it is removed.
+   */
+  async function openShare(
+    shareId: string,
+    request: Request,
+    context: RequestContext
+  ): Promise<Response> {
+    const shared = await createClient(config, context)
+      .sharedEntry(shareId)
+      .catch(() => undefined)
+    if (!shared)
+      return new Response('This link no longer works', {
+        status: 404,
+        headers: {'x-robots-tag': 'noindex'}
+      })
+    const {cookies, draftMode} = await import('next/headers')
+    ;(await draftMode()).enable()
+    ;(await cookies()).set(shareCookieName, shared.share.id, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/'
+    })
+    const source = new URL(request.url)
+    // Next.js incorrectly reports 0.0.0.0 as the hostname if the server is
+    // listening on all interfaces
+    if (source.hostname === '0.0.0.0') source.hostname = 'localhost'
+    const location = new URL(shared.entry.url || '/', source.origin)
+    return new Response('Redirecting...', {
+      status: 302,
+      headers: {location: String(location), 'x-robots-tag': 'noindex'}
+    })
+  }
+
   return handle
 }
 

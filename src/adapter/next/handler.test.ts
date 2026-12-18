@@ -290,3 +290,50 @@ function expiredToken(): Promise<string> {
   const now = Math.floor(Date.now() / 1000)
   return sign({purpose: 'preview', iat: now - 60, exp: now - 1}, apiKey)
 }
+
+test('opens a share link in draft mode and remembers it in a cookie', async () => {
+  const asked: Array<string | null> = []
+  const server = Bun.serve({
+    port: 0,
+    fetch(request) {
+      const url = new URL(request.url)
+      asked.push(url.searchParams.get('id'))
+      if (url.searchParams.get('id') !== 'link') return Response.json(null)
+      return Response.json({
+        share: {id: 'link', entryId: 'about', locale: null, createdAt: 0},
+        entry: {id: 'about', url: '/about'}
+      })
+    }
+  })
+  nextMocks.handlerUrl = new URL(`http://localhost:${server.port}/api/cms`)
+  try {
+    const opened = await handle(
+      new Request('https://example.com/api/cms?share=link')
+    )
+    expect(opened.status).toBe(302)
+    expect(opened.headers.get('location')).toBe('https://example.com/about')
+    expect(opened.headers.get('x-robots-tag')).toBe('noindex')
+    expect(nextMocks.enableCalls).toBe(1)
+    expect(nextMocks.cookies).toEqual([{name: '@a/s', value: 'link'}])
+
+    // A removed link opens nothing
+    nextMocks.cookies = []
+    const removed = await handle(
+      new Request('https://example.com/api/cms?share=gone')
+    )
+    expect(removed.status).toBe(404)
+    expect(nextMocks.enableCalls).toBe(1)
+    expect(nextMocks.cookies).toEqual([])
+    expect(asked).toEqual(['link', 'gone'])
+  } finally {
+    server.stop(true)
+  }
+})
+
+test('previewing from the dashboard forgets an opened share link', async () => {
+  nextMocks.draftMode = true
+  nextMocks.cookies = [{name: '@a/s', value: 'link'}]
+  const response = await previewRequest(await expiredToken(), '/articles/one')
+  expect(response.status).toBe(302)
+  expect(nextMocks.cookies).toEqual([])
+})
