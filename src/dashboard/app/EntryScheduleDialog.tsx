@@ -129,7 +129,9 @@ function EntryScheduleForm({
 }: EntryScheduleFormProps) {
   const [openedAt] = useState(Date.now)
   const problem = taskProblem(status, openedAt)
-  const initial = localParts(current ? new Date(current.at) : defaultDate())
+  // A time that has passed can't be kept, start from a new one
+  const upcoming = current && Date.parse(current.at) > Date.now()
+  const initial = localParts(upcoming ? new Date(current.at) : defaultDate())
   const [date, setDate] = useState<string | null>(initial.date)
   const [time, setTime] = useState<string | null>(initial.time)
   const [error, setError] = useState<string>()

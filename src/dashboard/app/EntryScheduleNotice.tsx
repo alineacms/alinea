@@ -30,6 +30,11 @@ const failedTitles = {
   unpublish: 'Scheduled unpublishing failed'
 }
 
+const waitingTitles = {
+  publish: 'Waiting to publish',
+  unpublish: 'Waiting to unpublish'
+}
+
 /** How long the scheduled task can take to get to a schedule */
 const graceTime = 5 * 60 * 1000
 
@@ -56,7 +61,9 @@ export function EntryScheduleNotice({
       icon={error || overdue ? IcRoundWarning : IcRoundSchedule}
       role="status"
     >
-      <AlertTitle>{error ? failedTitles[action] : titles[action]}</AlertTitle>
+      <AlertTitle>
+        {(error ? failedTitles : overdue ? waitingTitles : titles)[action]}
+      </AlertTitle>
       <AlertDescription>
         {error ? (
           <>

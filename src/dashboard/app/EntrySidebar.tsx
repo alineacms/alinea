@@ -334,7 +334,7 @@ function EntrySidebarStatusItem({
       {scheduled && (
         <Badge size="sm" icon={IcRoundSchedule}>
           {scheduleAction === 'publish' ? 'Publishes' : 'Unpublishes'}{' '}
-          <Timestamp date={scheduled.at} format="datetime" />
+          <Timestamp date={scheduled.at} format="relative" />
         </Badge>
       )}
       {isEditing && <Badge size="sm">Editing</Badge>}
@@ -456,11 +456,14 @@ function getRevisionKind(revision: Revision): EntrySidebarRevisionKind {
 }
 
 // Commit messages start with the operation, eg. "(publish) Title", or
-// "(scheduled publish) Title" when a schedule carried it out
-const revisionOperation = /^\((scheduled )?(\w+)\)/
+// "(scheduled publish) Title" when a schedule carried it out and
+// "(scheduled publish failed) Title" when it recorded why that failed
+const revisionOperation = /^\((scheduled )?(\w+)( failed)?\)/
 
 export function revisionStatus(description = ''): EntrySidebarVersionStatus {
-  switch (revisionOperation.exec(description)?.[2]) {
+  const operation = revisionOperation.exec(description)
+  if (operation?.[3]) return 'none'
+  switch (operation?.[2]) {
     case 'publish':
       return 'published'
     case 'unpublish':
