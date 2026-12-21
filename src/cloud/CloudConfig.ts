@@ -14,6 +14,7 @@ function createCloudConfig(baseUrl: string) {
     blobs: `${baseUrl}/api/v1/blobs`,
     write: `${baseUrl}/api/v1/write`,
     schedule: `${baseUrl}/api/v1/schedule`,
+    share: `${baseUrl}/api/v1/share`,
 
     // Oauth2 endpoints
     auth: `${baseUrl}/auth`,
