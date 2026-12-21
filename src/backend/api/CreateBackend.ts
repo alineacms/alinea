@@ -106,6 +106,9 @@ export function composeBackend(
           throw new Error(`Backend does not implement ${name}`)
         }
   }
+  // Left out when no part implements it, so the handler can tell
+  const optional = (name: keyof RemoteConnection) =>
+    hasMethod(name) ? call(name) : undefined
   // A part that stores blobs, such as the database, answers the blobs it
   // has before the remote is asked, and keeps what is fetched or committed.
   const blobStore = impl.find(isBlobStore)
@@ -130,12 +133,7 @@ export function composeBackend(
     createUser: call('createUser'),
     updateUser: call('updateUser'),
     removeUser: call('removeUser'),
-    // Optional: without a log the handler can't tell whether the task runs
-    ...(hasMethod('lastScheduleRun')
-      ? {
-          logScheduleRun: call('logScheduleRun'),
-          lastScheduleRun: call('lastScheduleRun')
-        }
-      : {})
+    logScheduleRun: optional('logScheduleRun'),
+    lastScheduleRun: optional('lastScheduleRun')
   }
 }
