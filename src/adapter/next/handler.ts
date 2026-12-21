@@ -23,11 +23,18 @@ import type {DashboardEntry} from '#/core/DashboardEntry.js'
 import type {LocalStore} from '#/core/db/LocalStore.js'
 import type {Mutation} from '#/core/db/Mutation.js'
 import type {User} from '#/core/User.js'
+import {outcome} from '#/core/Outcome.js'
 import {trace} from '#/core/Trace.js'
 import PLazy from 'p-lazy'
 import {shareCookieName} from '#/core/Share.js'
 import {createClient, NextCMS} from './cms.js'
 import {requestContext} from './context.js'
+import {
+  editorCookieName,
+  editorCookieOptions,
+  isEditorSession,
+  signEditorSession
+} from './editorSession.js'
 import {revalidateContentSha} from './syncCheck.js'
 
 type Handler = (request: Request) => Promise<Response>
@@ -179,13 +186,6 @@ export function createHandlerWithDatabase(
       if (shareId) return await openShare(shareId, request, context)
       const previewToken = searchParams.get('preview')
       if (previewToken) {
-        const {cookies, draftMode} = await import('next/headers')
-        const dm = await draftMode()
-        // Previewing from the dashboard shows all drafts again
-        ;(await cookies()).delete(shareCookieName)
-        // The token bootstraps draft mode. Once its cookie is present, the
-        // browser session no longer depends on the short-lived token.
-        if (!dm.isEnabled) await previews.verify(previewToken)
         const source = new URL(request.url)
         // Next.js incorrectly reports 0.0.0.0 as the hostname if the server is
         // listening on all interfaces
@@ -196,7 +196,21 @@ export function createHandlerWithDatabase(
         const location = new URL(returnTo, source.origin)
         if (location.origin !== source.origin)
           throw new Error('Invalid preview return origin')
-        dm.enable()
+        const {cookies, draftMode} = await import('next/headers')
+        const cookieStore = await cookies()
+        // The token starts an editor session. Once its cookie is present, a
+        // reload of the preview no longer depends on the short-lived token.
+        const [, invalid] = await outcome(previews.verify(previewToken))
+        if (invalid) {
+          const session = cookieStore.get(editorCookieName)?.value
+          if (!(await isEditorSession(session, context.apiKey))) throw invalid
+        } else {
+          const session = await signEditorSession(context.apiKey)
+          cookieStore.set(editorCookieName, session, editorCookieOptions)
+        }
+        // Previewing from the dashboard shows all drafts again
+        cookieStore.delete(shareCookieName)
+        ;(await draftMode()).enable()
         return new Response('Redirecting...', {
           status: 302,
           headers: {location: String(location)}
@@ -229,7 +243,10 @@ export function createHandlerWithDatabase(
       })
     const {cookies, draftMode} = await import('next/headers')
     ;(await draftMode()).enable()
-    ;(await cookies()).set(shareCookieName, shared.share.id, {
+    const cookieStore = await cookies()
+    // An editor opening the link sees what its visitors see
+    cookieStore.delete(editorCookieName)
+    cookieStore.set(shareCookieName, shared.share.id, {
       httpOnly: true,
       sameSite: 'lax',
       secure: process.env.NODE_ENV === 'production',

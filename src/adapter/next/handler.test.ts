@@ -8,6 +8,11 @@ import {
   forwardedMutationHeader
 } from '#/core/Connection.js'
 import {afterEach, beforeEach, expect, spyOn, test} from 'bun:test'
+import {
+  editorCookieName,
+  isEditorSession,
+  signEditorSession
+} from './editorSession.js'
 
 const apiKey = 'preview-secret'
 
@@ -245,8 +250,30 @@ test('rejects an invalid preview token without a draft session', async () => {
   expect(nextMocks.enableCalls).toBe(0)
 })
 
-test('accepts an expired preview token with an existing draft session', async () => {
+test('starts an editor session with a valid preview token', async () => {
+  const response = await previewRequest(await validToken(), '/articles/one')
+
+  expect(response.status).toBe(302)
+  const [session] = nextMocks.cookies
+  expect(session.name).toBe(editorCookieName)
+  expect(await isEditorSession(session.value, apiKey)).toBe(true)
+})
+
+test('rejects an invalid preview token in draft mode of a share link', async () => {
   nextMocks.draftMode = true
+  nextMocks.cookies = [{name: '@a/s', value: 'link'}]
+  const response = await previewRequest('invalid')
+
+  expect(response.status).toBe(500)
+  expect(nextMocks.enableCalls).toBe(0)
+  expect(nextMocks.cookies).toEqual([{name: '@a/s', value: 'link'}])
+})
+
+test('accepts an expired preview token with an existing editor session', async () => {
+  nextMocks.draftMode = true
+  nextMocks.cookies = [
+    {name: editorCookieName, value: await signEditorSession(apiKey)}
+  ]
   const response = await previewRequest(await expiredToken(), '/articles/one')
 
   expect(response.status).toBe(302)
@@ -307,6 +334,8 @@ test('opens a share link in draft mode and remembers it in a cookie', async () =
   })
   nextMocks.handlerUrl = new URL(`http://localhost:${server.port}/api/cms`)
   try {
+    // An editor opening the link sees what its visitors see
+    nextMocks.cookies = [{name: editorCookieName, value: 'session'}]
     const opened = await handle(
       new Request('https://example.com/api/cms?share=link')
     )
@@ -333,7 +362,9 @@ test('opens a share link in draft mode and remembers it in a cookie', async () =
 test('previewing from the dashboard forgets an opened share link', async () => {
   nextMocks.draftMode = true
   nextMocks.cookies = [{name: '@a/s', value: 'link'}]
-  const response = await previewRequest(await expiredToken(), '/articles/one')
+  const response = await previewRequest(await validToken(), '/articles/one')
   expect(response.status).toBe(302)
-  expect(nextMocks.cookies).toEqual([])
+  expect(nextMocks.cookies.map(cookie => cookie.name)).toEqual([
+    editorCookieName
+  ])
 })

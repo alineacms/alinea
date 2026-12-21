@@ -33,6 +33,7 @@ import PLazy from 'p-lazy'
 import type {DatabaseOptions} from 'rado'
 import {cache} from 'react'
 import {requestContext} from './context.js'
+import {editorCookieName, isEditorSession} from './editorSession.js'
 import {cachedResolve, developmentRevision} from './devCache.js'
 import {RenderStats, summarizeQuery, timed} from './renderStats.js'
 import {contentShaWindow, syncIfStale, tagContentSha} from './syncCheck.js'
@@ -191,14 +192,15 @@ export class NextCMS<
 
     const {cookies} = await import('next/headers.js')
     const cookie = await cookies()
-    const payload = getPreviewPayloadFromCookies(cookie.getAll())
-    const shareId = cookie.get(shareCookieName)?.value
-    if (!payload && shareId) {
-      // A visitor of a share link sees the site published, with the latest
-      // draft of the shared entry in place of its published version. The
-      // link is looked up on every render so removing it ends the sharing.
+    const session = cookie.get(editorCookieName)?.value
+    if (!(await isEditorSession(session, context.apiKey))) {
+      // Without an editor session draft mode was opened by a share link. Its
+      // visitor sees the site published, with the latest draft of the shared
+      // entry in place of its published version. The link is looked up on
+      // every render so removing it ends the sharing.
+      const shareId = cookie.get(shareCookieName)?.value
       const client = createClient(this.config, context)
-      const [shared] = await outcome(client.sharedEntry(shareId))
+      const [shared] = shareId ? await outcome(client.sharedEntry(shareId)) : []
       const preview: PreviewRequest | undefined = shared && {
         entry: shared.entry,
         asPublished: true
@@ -213,6 +215,7 @@ export class NextCMS<
         useLocalDb
       }
     }
+    const payload = getPreviewPayloadFromCookies(cookie.getAll())
     if (!payload)
       return {
         context,
