@@ -342,15 +342,16 @@ test('opens a share link in draft mode and remembers it in a cookie', async () =
     expect(opened.status).toBe(302)
     expect(opened.headers.get('location')).toBe('https://example.com/about')
     expect(opened.headers.get('x-robots-tag')).toBe('noindex')
+    expect(opened.headers.get('cache-control')).toBe('no-store')
     expect(nextMocks.enableCalls).toBe(1)
     expect(nextMocks.cookies).toEqual([{name: '@a/s', value: 'link'}])
 
-    // A removed link opens nothing
-    nextMocks.cookies = []
+    // A removed link opens nothing and is forgotten
     const removed = await handle(
       new Request('https://example.com/api/cms?share=gone')
     )
     expect(removed.status).toBe(404)
+    expect(removed.headers.get('cache-control')).toBe('no-store')
     expect(nextMocks.enableCalls).toBe(1)
     expect(nextMocks.cookies).toEqual([])
     expect(asked).toEqual(['link', 'gone'])

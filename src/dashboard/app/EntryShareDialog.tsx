@@ -1,14 +1,10 @@
 import {Button, Switch, Text, TextField, Timestamp} from '#/components.js'
 import type {EntryShare} from '#/core/Share.js'
 import styler from '@alinea/styler'
-import {useAtomValueRaw, useSetAtom} from 'jotai'
+import {useAtomValueRaw} from 'jotai'
 import {useEffect, useState, useTransition} from 'react'
-import {
-  createShareAtom,
-  removeShareAtom,
-  type ShareTarget,
-  shareUrlAtom
-} from '../atoms/share.js'
+import {clientAtom} from '../atoms/core.js'
+import {shareUrlAtom} from '../atoms/share.js'
 import {IcBaselineContentCopy, IcRoundCheck, IcRoundLink} from '../icons.js'
 import css from './EntryShareDialog.module.css'
 import {
@@ -19,6 +15,11 @@ import {
 } from './ui/DashboardModal.js'
 
 const styles = styler(css)
+
+export interface ShareTarget {
+  entryId: string
+  locale: string | null
+}
 
 /** The entry a share dialog is open for, with the link it had then */
 export interface EntryShareRequest {
@@ -78,12 +79,10 @@ function EntryShareDialogContent({
   onShareChange,
   onClose
 }: EntryShareDialogContentProps) {
-  const createShare = useSetAtom(createShareAtom)
-  const removeShare = useSetAtom(removeShareAtom)
+  const client = useAtomValueRaw(clientAtom)
   const formatUrl = useAtomValueRaw(shareUrlAtom)
   const [isPending, startTransition] = useTransition()
   const [copied, setCopied] = useState(false)
-  const url = share ? formatUrl(share) : undefined
 
   // The copied state reads as feedback for a moment, then resets
   useEffect(() => {
@@ -93,17 +92,17 @@ function EntryShareDialogContent({
   }, [copied])
 
   function setShared(shared: boolean) {
+    const {entryId, locale} = request.target
     startTransition(async () => {
-      if (shared) onShareChange(await createShare(request.target))
+      if (shared) onShareChange(await client.createShare(entryId, locale))
       else {
-        await removeShare(request.target)
+        await client.removeShare(entryId, locale)
         onShareChange(undefined)
       }
     })
   }
 
-  async function copy() {
-    if (!url) return
+  async function copy(url: string) {
     await navigator.clipboard.writeText(url)
     setCopied(true)
   }
@@ -133,13 +132,13 @@ function EntryShareDialogContent({
               onCheckedChange={setShared}
             />
           </div>
-          {share && url && (
+          {share && (
             <div className={styles.EntryShareDialog.link()}>
               <div className={styles.EntryShareDialog.link.row()}>
                 <TextField
                   aria-label="Share link"
                   className={styles.EntryShareDialog.link.url()}
-                  value={url}
+                  value={formatUrl(share)}
                   readOnly
                   onFocus={event => {
                     if (event.target instanceof HTMLInputElement)
@@ -149,7 +148,7 @@ function EntryShareDialogContent({
                 <Button
                   variant="outline"
                   icon={copied ? IcRoundCheck : IcBaselineContentCopy}
-                  onClick={copy}
+                  onClick={() => copy(formatUrl(share))}
                 >
                   {copied ? 'Copied' : 'Copy link'}
                 </Button>

@@ -38,14 +38,12 @@ export interface ShareStore {
 }
 
 /** The share links of entries, seen from the dashboard */
-export interface SharesApi {
-  getShare(
-    entryId: string,
-    locale: string | null
-  ): Promise<EntryShare | undefined>
+export interface SharesApi extends Pick<
+  ShareStore,
+  'getShare' | 'removeShare'
+> {
   /** Makes the link of an entry, or answers the one it has */
   createShare(entryId: string, locale: string | null): Promise<EntryShare>
-  removeShare(entryId: string, locale: string | null): Promise<void>
 }
 
 /** An unguessable id for a share link */

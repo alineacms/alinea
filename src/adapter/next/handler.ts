@@ -186,15 +186,12 @@ export function createHandlerWithDatabase(
       if (shareId) return await openShare(shareId, request, context)
       const previewToken = searchParams.get('preview')
       if (previewToken) {
-        const source = new URL(request.url)
-        // Next.js incorrectly reports 0.0.0.0 as the hostname if the server is
-        // listening on all interfaces
-        if (source.hostname === '0.0.0.0') source.hostname = 'localhost'
+        const origin = requestOrigin(request)
         const returnTo = searchParams.get('returnTo') ?? '/'
         if (!returnTo.startsWith('/') || returnTo.startsWith('//'))
           throw new Error('Invalid preview return URL')
-        const location = new URL(returnTo, source.origin)
-        if (location.origin !== source.origin)
+        const location = new URL(returnTo, origin)
+        if (location.origin !== origin)
           throw new Error('Invalid preview return origin')
         const {cookies, draftMode} = await import('next/headers')
         const cookieStore = await cookies()
@@ -236,14 +233,17 @@ export function createHandlerWithDatabase(
     const shared = await createClient(config, context)
       .sharedEntry(shareId)
       .catch(() => undefined)
-    if (!shared)
+    const {cookies, draftMode} = await import('next/headers')
+    const cookieStore = await cookies()
+    if (!shared) {
+      // A stale link is no longer sent with the next renders
+      cookieStore.delete(shareCookieName)
       return new Response('This link no longer works', {
         status: 404,
-        headers: {'x-robots-tag': 'noindex'}
+        headers: {'cache-control': 'no-store', 'x-robots-tag': 'noindex'}
       })
-    const {cookies, draftMode} = await import('next/headers')
+    }
     ;(await draftMode()).enable()
-    const cookieStore = await cookies()
     // An editor opening the link sees what its visitors see
     cookieStore.delete(editorCookieName)
     cookieStore.set(shareCookieName, shared.share.id, {
@@ -252,18 +252,26 @@ export function createHandlerWithDatabase(
       secure: process.env.NODE_ENV === 'production',
       path: '/'
     })
-    const source = new URL(request.url)
-    // Next.js incorrectly reports 0.0.0.0 as the hostname if the server is
-    // listening on all interfaces
-    if (source.hostname === '0.0.0.0') source.hostname = 'localhost'
-    const location = new URL(shared.entry.url || '/', source.origin)
+    const location = new URL(shared.entry.url || '/', requestOrigin(request))
     return new Response('Redirecting...', {
       status: 302,
-      headers: {location: String(location), 'x-robots-tag': 'noindex'}
+      headers: {
+        location: String(location),
+        'cache-control': 'no-store',
+        'x-robots-tag': 'noindex'
+      }
     })
   }
 
   return handle
+}
+
+function requestOrigin(request: Request): string {
+  const url = new URL(request.url)
+  // Next.js incorrectly reports 0.0.0.0 as the hostname if the server is
+  // listening on all interfaces
+  if (url.hostname === '0.0.0.0') url.hostname = 'localhost'
+  return url.origin
 }
 
 /** An error response in the shape the core handler answers with. */

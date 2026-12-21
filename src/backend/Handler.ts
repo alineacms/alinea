@@ -36,12 +36,7 @@ import {FileData} from '#/core/media/MediaTypes.js'
 import {assertUploadSize} from '#/core/media/UploadLimits.js'
 import {Permission, Policy, type Resource} from '#/core/Role.js'
 import {getScope} from '#/core/Scope.js'
-import {
-  createShareId,
-  type EntryShare,
-  type SharedEntry,
-  type ShareStore
-} from '#/core/Share.js'
+import {createShareId, type EntryShare, type SharedEntry} from '#/core/Share.js'
 import {ShaMismatchError} from '#/core/source/ShaMismatchError.js'
 import {type RemoteSource, sourceFromTree} from '#/core/source/Source.js'
 import type {User, UserInput} from '#/core/User.js'
@@ -666,8 +661,12 @@ export function createHandler({
       // Share links
       if (action === HandleAction.Share) {
         expectJson()
-        const shares = isShareStore(cnx) ? cnx : undefined
-        if (!shares)
+        if (
+          !cnx.findShare ||
+          !cnx.storeShare ||
+          !cnx.getShare ||
+          !cnx.removeShare
+        )
           throw new HttpError(
             ErrorCode.NotFound,
             'This backend does not store share links'
@@ -676,7 +675,7 @@ export function createHandler({
         // dashboard manages the links of entries
         const shareId = params.get('id')
         if (request.method === 'GET' && shareId) {
-          const share = await shares.findShare(shareId)
+          const share = await cnx.findShare(shareId)
           if (!share) return Response.json(null)
           await periodicSync(cnx, cms.config.syncInterval)
           const entry = await local.first({
@@ -706,12 +705,12 @@ export function createHandler({
         const policy = await user.policy()
         if (request.method === 'GET') {
           policy.assert(Permission.Read, entry)
-          return Response.json((await shares.getShare(entryId, locale)) ?? null)
+          return Response.json((await cnx.getShare(entryId, locale)) ?? null)
         }
         // Who may edit the entry decides who sees its drafts
         policy.assert(Permission.Update, entry)
         if (isPost) {
-          const existing = await shares.getShare(entryId, locale)
+          const existing = await cnx.getShare(entryId, locale)
           if (existing) return Response.json(existing)
           const share: EntryShare = {
             id: createShareId(),
@@ -720,13 +719,14 @@ export function createHandler({
             createdAt: Date.now(),
             createdBy: user.claims.name ?? user.claims.email
           }
-          await shares.storeShare(share)
+          await cnx.storeShare(share)
           return Response.json(share)
         }
         if (request.method === 'DELETE') {
-          await shares.removeShare(entryId, locale)
+          await cnx.removeShare(entryId, locale)
           return Response.json(null)
         }
+        return new Response('Method not allowed', {status: 405})
       }
 
       // Syncable
@@ -912,17 +912,6 @@ function redirectFile(location: string, cacheControl: string): Response {
     status: 307,
     headers: {'cache-control': cacheControl, location}
   })
-}
-
-function isShareStore<T extends Partial<ShareStore>>(
-  cnx: T
-): cnx is T & ShareStore {
-  return (
-    typeof cnx.getShare === 'function' &&
-    typeof cnx.findShare === 'function' &&
-    typeof cnx.storeShare === 'function' &&
-    typeof cnx.removeShare === 'function'
-  )
 }
 
 function uploadPreviewEntryId(

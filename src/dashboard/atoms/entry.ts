@@ -33,7 +33,13 @@ import {encodePreviewPayload} from '#/preview/PreviewPayload.js'
 import {parents} from '#/query.js'
 import {Atom, atom, Getter} from 'jotai'
 import {unwrap} from 'jotai/utils'
-import {clientAtom, configAtom, graphAtom, localAtom} from './core.js'
+import {
+  clientAtom,
+  configAtom,
+  graphAtom,
+  handlerUrlAtom,
+  localAtom
+} from './core.js'
 import type {ResolvedEditorImage} from './editor.js'
 import {entryRevisionAtom, shaAtom} from './graph.js'
 import {getPreviewToken, retryPreviewToken} from './preview.js'
@@ -454,13 +460,8 @@ export class EntryLocaleAtoms {
       Array.from(versions.values()).find(version => version.active)?.url ??
       versions.values().next().value?.url
     if (!targetUrl) return undefined
-    const config = get(configAtom)
     try {
-      const base = new URL(
-        Config.handlerUrl(config),
-        Config.baseUrl(config) ??
-          (typeof location === 'undefined' ? 'http://localhost' : location.href)
-      )
+      const base = new URL(get(handlerUrlAtom))
       const previewToken = await getPreviewToken(get(clientAtom))
       if (!previewToken) return undefined
       base.searchParams.set('preview', previewToken)

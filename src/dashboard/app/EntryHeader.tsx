@@ -23,7 +23,7 @@ import {assert} from '#/core/util/Assert.js'
 import {isOutdatedDashboardError} from '#/core/OutdatedDashboardError.js'
 import {isRecord} from '#/core/util/Objects.js'
 import {activityAtom} from '../atoms/activity.js'
-import {configAtom} from '../atoms/core.js'
+import {clientAtom, configAtom} from '../atoms/core.js'
 import {EntryActions} from './EntryActions.js'
 import type {EntryAtoms, EntryLocaleAtoms} from '../atoms/entry.js'
 import {loadMoveTargetsAtom, type MoveTargets} from '../atoms/move.js'
@@ -37,7 +37,6 @@ import {
   type RemoveAction,
   type RemovePlan
 } from '../atoms/remove.js'
-import {loadShareAtom} from '../atoms/share.js'
 import {policyAtom} from '../atoms/user.js'
 import {useSaveShortcut} from '../hook/UseSaveShortcut.js'
 import {styler} from '@alinea/styler'
@@ -259,7 +258,7 @@ export function EntryHeader({
   const schedule = useSetAtom(localeData.schedule)
   const loadRemovePlan = useSetAtom(loadRemovePlanAtom)
   const loadMoveTargets = useSetAtom(loadMoveTargetsAtom)
-  const loadShare = useSetAtom(loadShareAtom)
+  const client = useAtomValueRaw(clientAtom)
   const deleteEntries = useSetAtom(deleteEntriesAtom)
   const archiveEntries = useSetAtom(archiveEntriesAtom)
   const replaceFile = useSetAtom(localeData.replaceFile)
@@ -344,7 +343,7 @@ export function EntryHeader({
   async function openShareDialog() {
     assert(activeVersion)
     const target = {entryId: activeVersion.id, locale: activeVersion.locale}
-    const share = await loadShare(target)
+    const share = await client.getShare(target.entryId, target.locale)
     setSharing({target, title: selectedEntry.title, share})
   }
 
