@@ -191,3 +191,48 @@ test('a schedule can be cleared with scheduling turned off', async () => {
   test.ok(cleared)
   test.equal(cleared?.publishAt, undefined)
 })
+
+test('a scheduled unpublish keeps a draft, without its publish', async () => {
+  const {db, id} = await createDb()
+  const unpublishAt = new Date(Date.now() + hour)
+  await db.schedule({id, action: 'unpublish', at: unpublishAt})
+  setSystemTime(unpublishAt)
+  const [unpublish] = await dueSchedules(db)
+  await db.mutate([unpublish.mutation])
+  const versions = await schedules(db, id)
+  test.equal(versions.length, 1)
+  test.equal(versions[0].versionStatus, 'draft')
+  test.equal(versions[0].title, 'Page edited')
+  test.equal(versions[0].unpublishAt, undefined)
+  setSystemTime()
+})
+
+test('why a schedule failed is recorded once, on the schedule', async () => {
+  const {db, id} = await createDb()
+  const at = new Date(Date.now() + hour).toISOString()
+  await db.schedule({id, action: 'publish', at})
+  const failed = {
+    op: 'schedule',
+    id,
+    locale: null,
+    action: 'publish',
+    at,
+    error: 'Parent is not published'
+  } as const
+  const request = await db.request([failed])
+  test.equal(request.description, '(scheduled publish failed) Page edited')
+  await db.mutate([failed])
+  const draft = async () =>
+    (await schedules(db, id)).find(row => row.versionStatus === 'draft')
+  test.equal((await draft())?.publishAt, {at, error: 'Parent is not published'})
+  // The same error again, or one for another time, changes nothing
+  test.equal((await db.request([failed])).changes, [])
+  test.equal(
+    (await db.request([{...failed, at: new Date(0).toISOString()}])).changes,
+    []
+  )
+  // Setting a new time clears it
+  const later = new Date(Date.now() + 2 * hour).toISOString()
+  await db.schedule({id, action: 'publish', at: later})
+  test.equal((await draft())?.publishAt, {at: later})
+})

@@ -12,6 +12,8 @@ export interface EntrySchedule {
   at: string
   /** Who scheduled it, credited in the commit that carries it out */
   by?: EntryAuditUser
+  /** Why carrying it out failed, it is tried again on each run */
+  error?: string
 }
 
 export type ScheduleAction = 'publish' | 'unpublish'
@@ -79,7 +81,12 @@ export namespace EntrySchedule {
       typeof by.email === 'string'
         ? {name: by.name, email: by.email}
         : undefined
-    return user ? {at: value.at, by: user} : {at: value.at}
+    const error = typeof value.error === 'string' ? value.error : undefined
+    return {
+      at: value.at,
+      ...(user ? {by: user} : {}),
+      ...(error ? {error} : {})
+    }
   }
 
   /** Data without any schedule: schedules are only set with `schedule` */

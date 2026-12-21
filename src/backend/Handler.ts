@@ -53,7 +53,7 @@ import type {
   ScheduledChange,
   ScheduleStatus
 } from '#/core/EntrySchedule.js'
-import {dueSchedules} from './Schedule.js'
+import {dueSchedules, scheduleUser} from './Schedule.js'
 import {proxyMediaUrl} from './api/ProxyMedia.js'
 import {applyPreview, decodePreviewRequest} from './resolver/ParsePreview.js'
 import {createThrottledSync, syncWait} from './util/Syncable.js'
@@ -464,7 +464,8 @@ export function createHandler({
         const mutations = ((await body) as ReadonlyArray<Mutation>).map(
           mutation => {
             if (mutation.op !== 'schedule') return mutation
-            const {by: _, ...rest} = mutation
+            // Only the scheduled task records errors
+            const {by: _, error: __, ...rest} = mutation
             return claims.name && claims.email
               ? {...rest, by: {name: claims.name, email: claims.email}}
               : rest
@@ -511,6 +512,16 @@ export function createHandler({
               error instanceof Error ? error.message : String(error)
             console.error('Alinea could not carry out a schedule', error)
             failed.push({...change, error: message})
+            // Show editors why on the entry, it is tried again next run
+            const {id, locale, action, at} = change
+            await commit(
+              [{op: 'schedule', id, locale, action, at, error: message}],
+              scheduleUser,
+              async () => Policy.ALLOW_ALL,
+              true
+            ).catch(error => {
+              console.error('Alinea could not record a failed schedule', error)
+            })
           }
         }
         // The dashboard warns when the task has not run for a while

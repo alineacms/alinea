@@ -251,7 +251,7 @@
               "content": [
                 {
                   "_type": "text",
-                  "text": "The response lists what was done and what failed. When something fails it answers with status 500, so the scheduler or a monitor can notice. A failed change is tried again on the next run."
+                  "text": "The response lists what was done and what failed. When something fails it answers with status 500, so the scheduler or a monitor can notice. A failed change is tried again on the next run, and the entry shows editors why it failed."
                 }
               ]
             }
@@ -297,7 +297,7 @@
               "content": [
                 {
                   "_type": "text",
-                  "text": "Publishing must be scheduled before unpublishing: unpublishing an entry discards its draft."
+                  "text": "Publishing must be scheduled before unpublishing."
                 }
               ]
             }
@@ -327,7 +327,7 @@
               "content": [
                 {
                   "_type": "text",
-                  "text": "Unpublishing or archiving an entry removes its scheduled unpublish."
+                  "text": "Unpublishing or archiving an entry removes its scheduled unpublish. A scheduled unpublish keeps a draft the entry has, without its scheduled publish."
                 }
               ]
             }

@@ -8,7 +8,7 @@ import {
 } from '#/components.js'
 import type {EntrySchedule, ScheduleAction} from '#/core/EntrySchedule.js'
 import {useTransition} from 'react'
-import {IcRoundSchedule} from '../icons.js'
+import {IcRoundSchedule, IcRoundWarning} from '../icons.js'
 
 export interface EntryScheduleNoticeProps {
   action: ScheduleAction
@@ -25,6 +25,14 @@ const titles = {
   unpublish: 'Unpublishing is scheduled'
 }
 
+const failedTitles = {
+  publish: 'Scheduled publishing failed',
+  unpublish: 'Scheduled unpublishing failed'
+}
+
+/** How long the scheduled task can take to get to a schedule */
+const graceTime = 5 * 60 * 1000
+
 /** Tells when a version changes status on its own, to change or cancel it */
 export function EntryScheduleNotice({
   action,
@@ -38,13 +46,35 @@ export function EntryScheduleNotice({
   const isPending = isCancelling || isOpening
   const subject = action === 'publish' ? 'The draft' : 'This entry'
   const verb = action === 'publish' ? 'published' : 'unpublished'
+  const by = schedule.by?.name ? `, scheduled by ${schedule.by.name}` : ''
+  const {error} = schedule
+  const overdue = Date.parse(schedule.at) + graceTime < Date.now()
+  const at = <Timestamp date={schedule.at} format="datetime" />
   return (
-    <Alert icon={IcRoundSchedule} role="status">
-      <AlertTitle>{titles[action]}</AlertTitle>
+    <Alert
+      variant={error || overdue ? 'warning' : 'default'}
+      icon={error || overdue ? IcRoundWarning : IcRoundSchedule}
+      role="status"
+    >
+      <AlertTitle>{error ? failedTitles[action] : titles[action]}</AlertTitle>
       <AlertDescription>
-        {subject} will be {verb} at{' '}
-        <Timestamp date={schedule.at} format="datetime" />
-        {schedule.by?.name ? `, scheduled by ${schedule.by.name}` : ''}.
+        {error ? (
+          <>
+            {subject} was to be {verb} at {at}
+            {by}, but it failed: {error.replace(/\.$/, '')}. It is tried again
+            each time the scheduled task runs.
+          </>
+        ) : overdue ? (
+          <>
+            {subject} was to be {verb} at {at}
+            {by}. It will be once the scheduled task runs.
+          </>
+        ) : (
+          <>
+            {subject} will be {verb} at {at}
+            {by}.
+          </>
+        )}
       </AlertDescription>
       {editable && (
         <AlertActions>

@@ -632,7 +632,24 @@ export class EntryTransaction implements AsyncDisposable {
       const published = versions.find(
         version => version.versionStatus === 'published'
       )
-      if (!isDue(published, 'unpublish')) return
+      if (!published || !isDue(published, 'unpublish')) return
+      const draft = versions.find(version => version.versionStatus === 'draft')
+      // Nobody is there to see a draft go when it happens on schedule: keep
+      // it, without a publish that would undo the unpublish
+      if (draft) {
+        this.#policy.assert(Permission.Publish, published)
+        for (const version of versions)
+          if (version !== draft)
+            this.#sourceTransaction.remove(version.filePath)
+        const data = EntrySchedule.strip(draft.data)
+        if (data !== draft.data)
+          this.#addRecord(
+            draft.filePath,
+            createRecord({...draft, data}, 'draft')
+          )
+        this.#messages.push(this.#report('scheduled unpublish', draft.title))
+        return
+      }
     }
     await this.#changeMainStatus(
       id,
@@ -645,17 +662,12 @@ export class EntryTransaction implements AsyncDisposable {
 
   /**
    * Set or clear when the draft is published or the published version is
-   * unpublished. Publishing must come before unpublishing: unpublishing
-   * discards the draft.
+   * unpublished. Publishing must come before unpublishing.
    */
-  async schedule({
-    id,
-    locale,
-    action,
-    at,
-    by
-  }: Op<ScheduleMutation>): Promise<void> {
+  async schedule(mutation: Op<ScheduleMutation>): Promise<void> {
+    const {id, locale, action, at, by, error} = mutation
     assert(id, 'Schedule mutation is missing an id')
+    if (error !== undefined) return this.#scheduleFailed(mutation)
     // Clearing stays possible with scheduling off, so a schedule left behind
     // does not run as soon as it is turned on again
     assert(
@@ -705,6 +717,35 @@ export class EntryTransaction implements AsyncDisposable {
     this.#messages.push(
       this.#report(at === null ? 'unschedule' : 'schedule', entry.title)
     )
+  }
+
+  /**
+   * Record why carrying out a schedule failed, on the schedule itself so
+   * editors see it. Left alone when the schedule changed meanwhile or already
+   * shows this error.
+   */
+  async #scheduleFailed({
+    id,
+    locale,
+    action,
+    at,
+    error
+  }: Op<ScheduleMutation>): Promise<void> {
+    const versions = await this.#versions(id, locale)
+    const status = EntrySchedule.versionStatus[action]
+    const entry = versions.find(version => version.versionStatus === status)
+    const current = entry && EntrySchedule.read(entry.data, action)
+    if (!entry || !current || current.at !== at || current.error === error)
+      return
+    const data = {
+      ...entry.data,
+      [EntrySchedule.keys[action]]: {...current, error}
+    }
+    this.#addRecord(
+      entry.filePath,
+      createRecord({...entry, data}, entry.versionStatus)
+    )
+    this.#messages.push(this.#report(`scheduled ${action} failed`, entry.title))
   }
 
   async archive({id, locale}: Op<ArchiveMutation>): Promise<void> {

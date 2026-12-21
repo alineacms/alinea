@@ -73,6 +73,11 @@ export interface ScheduleMutation {
   at: string | null
   /** Who schedules it, the handler sets the user who commits */
   by?: EntryAuditUser
+  /**
+   * Set by the scheduled task when carrying out the schedule at `at` failed,
+   * to record why on it
+   */
+  error?: string
 }
 
 export interface ArchiveMutation {

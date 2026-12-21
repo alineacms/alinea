@@ -2301,6 +2301,68 @@ test('carries out due schedules with the api key, credited to who set them', asy
   test.is(asUser.status, 403)
 })
 
+test('a schedule that fails shows why on the entry', async () => {
+  const cms = createCMS({
+    schema: {Page},
+    workspaces: {main},
+    enableDrafts: true,
+    enableScheduling: true
+  })
+  const db = new LocalDB(cms.config)
+  const writes = Array<string>()
+  const handle = createHandler({
+    cms,
+    db,
+    remote(context) {
+      return composeBackend(db, {
+        async verify(): Promise<AuthedContext> {
+          throw new MissingCredentialsError('No user')
+        },
+        async write(request) {
+          if (request.description.startsWith('(scheduled publish)'))
+            throw new Error('Repository is read only')
+          writes.push(request.description)
+          return db.write(request)
+        }
+      })
+    }
+  })
+  const {_id: id} = await db.create({type: Page, set: {title: 'Home'}})
+  await db.create({
+    type: Page,
+    id,
+    status: 'draft',
+    overwrite: true,
+    set: {title: 'Home edited'}
+  })
+  const at = new Date(Date.now() + 100)
+  await db.schedule({id, action: 'publish', at})
+  await new Promise(resolve => setTimeout(resolve, 150))
+  const run = () =>
+    handle(
+      new Request('http://localhost/api?action=schedule', {
+        method: 'POST',
+        headers: {authorization: 'Bearer test'}
+      }),
+      {...requestContext(), isDev: false}
+    )
+  const response = await run()
+  test.is(response.status, 500)
+  const {failed} = await response.json()
+  test.is(failed[0].error, 'Repository is read only')
+  test.equal(writes, ['(scheduled publish failed) Home edited'])
+  const draft = await db.first({
+    id,
+    status: 'all',
+    versionStatus: {in: ['draft']},
+    select: Entry.publishAt
+  })
+  test.equal(draft, {at: at.toISOString(), error: 'Repository is read only'})
+  // Failing again the same way commits nothing new
+  test.is((await run()).status, 500)
+  test.is(writes.length, 1)
+})
+
 test('the schedule action is off unless scheduling is enabled', async () => {
   const cms = createCMS({schema: {Page}, workspaces: {main}})
   const db = new LocalDB(cms.config)
