@@ -656,8 +656,10 @@ export class EntryTransaction implements AsyncDisposable {
     by
   }: Op<ScheduleMutation>): Promise<void> {
     assert(id, 'Schedule mutation is missing an id')
+    // Clearing stays possible with scheduling off, so a schedule left behind
+    // does not run as soon as it is turned on again
     assert(
-      this.#workingDatabase.config.enableScheduling,
+      at === null || this.#workingDatabase.config.enableScheduling,
       'Scheduled publishing is not enabled, see Config.enableScheduling'
     )
     const versions = await this.#versions(id, locale)

@@ -32,8 +32,8 @@ const cms = createCMS({
 const hour = 60 * 60 * 1000
 const ann = {sub: 'ann', name: 'Ann', email: 'ann@example.com'}
 
-async function createDb() {
-  const db = await EntryStore.memory(cms.config, new MemorySource())
+async function createDb(source = new MemorySource()) {
+  const db = await EntryStore.memory(cms.config, source)
   await db.sync()
   const {_id: id} = await db.create({type: Page, set: {title: 'Page'}})
   await db.create({
@@ -167,4 +167,27 @@ test('publishing by hand drops the publish schedule', async () => {
   const [published] = await schedules(db, id)
   test.equal(published.publishAt, undefined)
   test.equal(await dueSchedules(db, Date.now() + 2 * hour), [])
+})
+
+test('a schedule can be cleared with scheduling turned off', async () => {
+  const source = new MemorySource()
+  const {db, id} = await createDb(source)
+  await db.schedule({id, action: 'publish', at: new Date(Date.now() + hour)})
+  const off = await EntryStore.memory(
+    {...cms.config, enableScheduling: false},
+    source
+  )
+  await off.sync()
+  const draft = async () =>
+    (await schedules(off, id)).find(row => row.versionStatus === 'draft')
+  test.ok((await draft())?.publishAt)
+  await test.throws(
+    () =>
+      off.schedule({id, action: 'publish', at: new Date(Date.now() + hour)}),
+    'not enabled'
+  )
+  await off.schedule({id, action: 'publish', at: null})
+  const cleared = await draft()
+  test.ok(cleared)
+  test.equal(cleared?.publishAt, undefined)
 })
