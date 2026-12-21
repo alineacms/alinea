@@ -572,7 +572,7 @@ export class EntryTransaction implements AsyncDisposable {
   }: Op<PublishMutation>): Promise<void> {
     assert(id, 'Publish mutation is missing an id')
     const versions = await this.#versions(id, locale)
-    const entry = versions.find(version => version.versionStatus === status)
+    const entry = withStatus(versions, status)
     // A schedule cancelled, moved or carried out since it was found due is
     // left alone, rather than published anyway
     if (scheduled && !isDue(entry, 'publish')) return
@@ -589,9 +589,7 @@ export class EntryTransaction implements AsyncDisposable {
       }
     )
     const childrenDir = paths.join(entry.parentDir, path)
-    const published = versions.find(
-      version => version.versionStatus === 'published'
-    )
+    const published = withStatus(versions, 'published')
     const data = await this.#publishedData(
       {
         id,
@@ -601,7 +599,7 @@ export class EntryTransaction implements AsyncDisposable {
         root: entry.root,
         workspace: entry.workspace,
         locale,
-        data: EntrySchedule.strip(entry.data)
+        data: entry.data
       },
       published
     )
@@ -629,11 +627,9 @@ export class EntryTransaction implements AsyncDisposable {
     assert(id, 'Unpublish mutation is missing an id')
     if (scheduled) {
       const versions = await this.#versions(id, locale)
-      const published = versions.find(
-        version => version.versionStatus === 'published'
-      )
+      const published = withStatus(versions, 'published')
       if (!published || !isDue(published, 'unpublish')) return
-      const draft = versions.find(version => version.versionStatus === 'draft')
+      const draft = withStatus(versions, 'draft')
       // Nobody is there to see a draft go when it happens on schedule: keep
       // it, without a publish that would undo the unpublish
       if (draft) {
@@ -664,19 +660,41 @@ export class EntryTransaction implements AsyncDisposable {
    * Set or clear when the draft is published or the published version is
    * unpublished. Publishing must come before unpublishing.
    */
-  async schedule(mutation: Op<ScheduleMutation>): Promise<void> {
-    const {id, locale, action, at, by, error} = mutation
+  async schedule({
+    id,
+    locale,
+    action,
+    at,
+    by,
+    error
+  }: Op<ScheduleMutation>): Promise<void> {
     assert(id, 'Schedule mutation is missing an id')
-    if (error !== undefined) return this.#scheduleFailed(mutation)
+    const versions = await this.#versions(id, locale)
+    const entry = withStatus(versions, EntrySchedule.versionStatus[action])
+    const key = EntrySchedule.keys[action]
+    if (error !== undefined) {
+      // Record why carrying out the schedule failed, on the schedule itself
+      // so editors see it. Left alone when the schedule changed meanwhile or
+      // already shows this error.
+      const current = entry && EntrySchedule.read(entry.data, action)
+      if (!entry || !current || current.at !== at || current.error === error)
+        return
+      const data = {...entry.data, [key]: {...current, error}}
+      this.#addRecord(
+        entry.filePath,
+        createRecord({...entry, data}, entry.versionStatus)
+      )
+      this.#messages.push(
+        this.#report(`scheduled ${action} failed`, entry.title)
+      )
+      return
+    }
     // Clearing stays possible with scheduling off, so a schedule left behind
     // does not run as soon as it is turned on again
     assert(
       at === null || this.#workingDatabase.config.enableScheduling,
       'Scheduled publishing is not enabled, see Config.enableScheduling'
     )
-    const versions = await this.#versions(id, locale)
-    const status = EntrySchedule.versionStatus[action]
-    const entry = versions.find(version => version.versionStatus === status)
     assert(
       entry,
       action === 'publish'
@@ -684,16 +702,15 @@ export class EntryTransaction implements AsyncDisposable {
         : `Entry is not published: ${id}`
     )
     this.#policy.assert(Permission.Publish, entry)
-    const key = EntrySchedule.keys[action]
     const {[key]: _, ...data} = entry.data
     if (at !== null) {
       const time = Date.parse(at)
       assert(!Number.isNaN(time), `Invalid schedule time: ${at}`)
       assert(time > Date.now(), 'A schedule must be in the future')
       const otherAction = action === 'publish' ? 'unpublish' : 'publish'
-      const other = versions.find(
-        version =>
-          version.versionStatus === EntrySchedule.versionStatus[otherAction]
+      const other = withStatus(
+        versions,
+        EntrySchedule.versionStatus[otherAction]
       )
       const otherSchedule = other && EntrySchedule.read(other.data, otherAction)
       if (otherSchedule) {
@@ -717,35 +734,6 @@ export class EntryTransaction implements AsyncDisposable {
     this.#messages.push(
       this.#report(at === null ? 'unschedule' : 'schedule', entry.title)
     )
-  }
-
-  /**
-   * Record why carrying out a schedule failed, on the schedule itself so
-   * editors see it. Left alone when the schedule changed meanwhile or already
-   * shows this error.
-   */
-  async #scheduleFailed({
-    id,
-    locale,
-    action,
-    at,
-    error
-  }: Op<ScheduleMutation>): Promise<void> {
-    const versions = await this.#versions(id, locale)
-    const status = EntrySchedule.versionStatus[action]
-    const entry = versions.find(version => version.versionStatus === status)
-    const current = entry && EntrySchedule.read(entry.data, action)
-    if (!entry || !current || current.at !== at || current.error === error)
-      return
-    const data = {
-      ...entry.data,
-      [EntrySchedule.keys[action]]: {...current, error}
-    }
-    this.#addRecord(
-      entry.filePath,
-      createRecord({...entry, data}, entry.versionStatus)
-    )
-    this.#messages.push(this.#report(`scheduled ${action} failed`, entry.title))
   }
 
   async archive({id, locale}: Op<ArchiveMutation>): Promise<void> {
@@ -1564,6 +1552,13 @@ export class EntryTransaction implements AsyncDisposable {
   #assertOpen(): void {
     if (this.#closed) throw new Error('EntryTransaction is closed')
   }
+}
+
+function withStatus<T extends Entry>(
+  versions: Array<T>,
+  status: EntryStatus
+): T | undefined {
+  return versions.find(version => version.versionStatus === status)
 }
 
 /** Whether a version has a schedule for the action whose time has come */

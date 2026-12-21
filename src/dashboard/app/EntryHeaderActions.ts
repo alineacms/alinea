@@ -58,7 +58,10 @@ export interface EntryHeaderActions {
   unpublish: boolean
 }
 
-export interface EntryScheduleActionState extends EntryHeaderActionState {
+export interface EntryScheduleActionState extends Omit<
+  EntryHeaderActionState,
+  'canDelete' | 'canMove' | 'isParentUnpublished' | 'isUnpublished'
+> {
   /** The entry has a published version in the language shown */
   hasPublishedVersion: boolean
   /** See Config.enableScheduling */

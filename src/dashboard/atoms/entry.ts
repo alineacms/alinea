@@ -727,8 +727,12 @@ export class EntryLocaleAtoms {
       status: 'archived'
     })
   })
-  /** When the draft is published and the published version unpublished */
+  /**
+   * When the draft is published and the published version unpublished, none
+   * with scheduling off
+   */
   schedules = atom(get => {
+    if (!get(configAtom).enableScheduling) return {}
     const versions = get(this.versions)
     const draft = versions.get('draft')
     const published = versions.get('published')

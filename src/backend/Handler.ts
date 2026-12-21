@@ -496,16 +496,13 @@ export function createHandler({
         const ranAt = new Date().toISOString()
         const done = Array<ScheduledChange>()
         const failed = Array<FailedScheduledChange>()
+        // Permissions were checked when the schedule was set
+        const allowAll = async () => Policy.ALLOW_ALL
         for (const {user, change, mutation} of await dueSchedules(local)) {
           try {
-            // Permissions were checked when the schedule was set. Another run
-            // or a change to the schedule meanwhile leaves nothing to commit.
-            const sha = await commit(
-              [mutation],
-              user,
-              async () => Policy.ALLOW_ALL,
-              true
-            )
+            // Another run or a change to the schedule meanwhile leaves
+            // nothing to commit
+            const sha = await commit([mutation], user, allowAll, true)
             if (sha) done.push(change)
           } catch (error) {
             const message =
@@ -517,7 +514,7 @@ export function createHandler({
             await commit(
               [{op: 'schedule', id, locale, action, at, error: message}],
               scheduleUser,
-              async () => Policy.ALLOW_ALL,
+              allowAll,
               true
             ).catch(error => {
               console.error('Alinea could not record a failed schedule', error)
@@ -541,23 +538,22 @@ export function createHandler({
         expectJson()
         if (!cnx.lastScheduleRun)
           return Response.json({logged: false} satisfies ScheduleStatus)
-        const lastRun = await cnx.lastScheduleRun().catch(error => {
+        try {
+          const lastRun = await cnx.lastScheduleRun()
+          // Only when and how it went: the entries it changed may not be
+          // readable by this user
+          return Response.json({
+            logged: true,
+            lastRun: lastRun && {
+              ranAt: lastRun.ranAt,
+              failed: lastRun.failed.length
+            }
+          } satisfies ScheduleStatus)
+        } catch (error) {
+          // A log that can't be read tells nothing about the task
           console.error('Alinea could not read the scheduled task log', error)
-          return null
-        })
-        // A log that can't be read tells nothing about the task
-        if (lastRun === null)
           return Response.json({logged: false} satisfies ScheduleStatus)
-        // Only when and how it went: the entries it changed may not be
-        // readable by this user
-        const status: ScheduleStatus = {
-          logged: true,
-          lastRun: lastRun && {
-            ranAt: lastRun.ranAt,
-            failed: lastRun.failed.length
-          }
         }
-        return Response.json(status)
       }
 
       /**

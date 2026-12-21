@@ -496,8 +496,6 @@ export function EntryHeader({
   const scheduleActions = entryScheduleActions({
     access,
     activeStatus,
-    canDelete: activeVersion.seeded === null,
-    canMove: false,
     canPublishParents,
     draftsEnabled: Boolean(config.enableDrafts),
     hasPublishedVersion: versions.has('published'),
@@ -505,9 +503,7 @@ export function EntryHeader({
     isDirty,
     isMediaFile,
     isMediaLibrary: isFolder,
-    isParentUnpublished,
     isRevision,
-    isUnpublished,
     untranslated
   })
   if (scheduleActions.publish)

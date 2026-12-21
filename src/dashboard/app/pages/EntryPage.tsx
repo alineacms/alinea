@@ -412,8 +412,7 @@ function EntryEditorContent({
               {translationBanner}
             </div>
           )}
-          {config.enableScheduling &&
-            !isUntranslated &&
+          {!isUntranslated &&
             (['publish', 'unpublish'] as const).map(action => {
               const scheduled = schedules[action]
               if (!scheduled) return null

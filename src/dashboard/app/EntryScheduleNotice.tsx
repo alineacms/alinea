@@ -23,18 +23,15 @@ export interface EntryScheduleNoticeProps {
 }
 
 const titles = {
-  publish: 'Publishing is scheduled',
-  unpublish: 'Unpublishing is scheduled'
-}
-
-const dueTitles = {
-  publish: 'Publishing…',
-  unpublish: 'Unpublishing…'
-}
-
-const failedTitles = {
-  publish: 'Scheduled publishing failed',
-  unpublish: 'Scheduled unpublishing failed'
+  scheduled: {
+    publish: 'Publishing is scheduled',
+    unpublish: 'Unpublishing is scheduled'
+  },
+  due: {publish: 'Publishing…', unpublish: 'Unpublishing…'},
+  failed: {
+    publish: 'Scheduled publishing failed',
+    unpublish: 'Scheduled unpublishing failed'
+  }
 }
 
 /** How often to look for the change once a schedule is due */
@@ -53,7 +50,7 @@ export function EntryScheduleNotice({
   const isPending = isCancelling || isOpening
   const subject = action === 'publish' ? 'The draft' : 'This entry'
   const verb = action === 'publish' ? 'published' : 'unpublished'
-  const by = schedule.by?.name ? `, scheduled by ${schedule.by.name}` : ''
+  const by = schedule.by?.name && ` by ${schedule.by.name}`
   const {error} = schedule
   const due = useDue(schedule.at)
   const sync = useSetAtom(syncAtom)
@@ -70,25 +67,26 @@ export function EntryScheduleNotice({
       role="status"
     >
       <AlertTitle>
-        {(error ? failedTitles : due ? dueTitles : titles)[action]}
+        {titles[error ? 'failed' : due ? 'due' : 'scheduled'][action]}
       </AlertTitle>
       <AlertDescription>
         {error ? (
           <>
             {subject} was to be {verb} at {at}
-            {by}, but it failed: {error.replace(/\.$/, '')}. It is tried again
-            each time the scheduled task runs.
+            {by && `, scheduled${by}`}, but it failed:{' '}
+            {error.replace(/\.$/, '')}. It is tried again each time the
+            scheduled task runs.
           </>
         ) : due ? (
           <>
             {subject} will be {verb} the next time the scheduled task runs. It
             was set for {at}
-            {schedule.by?.name ? ` by ${schedule.by.name}` : ''}.
+            {by}.
           </>
         ) : (
           <>
             {subject} will be {verb} at {at}
-            {by}.
+            {by && `, scheduled${by}`}.
           </>
         )}
       </AlertDescription>
