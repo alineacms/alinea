@@ -30,11 +30,6 @@ const failedTitles = {
   unpublish: 'Scheduled unpublishing failed'
 }
 
-const waitingTitles = {
-  publish: 'Waiting to publish',
-  unpublish: 'Waiting to unpublish'
-}
-
 /** How long the scheduled task can take to get to a schedule */
 const graceTime = 5 * 60 * 1000
 
@@ -57,13 +52,11 @@ export function EntryScheduleNotice({
   const at = <Timestamp date={schedule.at} format="datetime" />
   return (
     <Alert
-      variant={error || overdue ? 'warning' : 'default'}
-      icon={error || overdue ? IcRoundWarning : IcRoundSchedule}
+      variant={error ? 'warning' : 'default'}
+      icon={error ? IcRoundWarning : IcRoundSchedule}
       role="status"
     >
-      <AlertTitle>
-        {(error ? failedTitles : overdue ? waitingTitles : titles)[action]}
-      </AlertTitle>
+      <AlertTitle>{(error ? failedTitles : titles)[action]}</AlertTitle>
       <AlertDescription>
         {error ? (
           <>
@@ -73,8 +66,9 @@ export function EntryScheduleNotice({
           </>
         ) : overdue ? (
           <>
-            {subject} was to be {verb} at {at}
-            {by}. It will be once the scheduled task runs.
+            {subject} will be {verb} the next time the scheduled task runs. It
+            was set for {at}
+            {schedule.by?.name ? ` by ${schedule.by.name}` : ''}.
           </>
         ) : (
           <>
