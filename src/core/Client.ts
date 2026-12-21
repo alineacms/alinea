@@ -343,8 +343,8 @@ export class Client implements LocalConnection {
 
   removeShare(entryId: string, locale: string | null): Promise<void> {
     return this.#requestJson(
-      {action: HandleAction.Share, entryId, locale: locale ?? ''},
-      {method: 'DELETE'}
+      {action: HandleAction.Share, operation: 'remove'},
+      {method: 'POST', body: JSON.stringify({entryId, locale})}
     ).then<void>(res => this.#failOnHttpError(res, false))
   }
 

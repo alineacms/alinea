@@ -709,6 +709,11 @@ export function createHandler({
         }
         // Who may edit the entry decides who sees its drafts
         policy.assert(Permission.Update, entry)
+        // Sites route only GET and POST to the handler
+        if (isPost && params.get('operation') === 'remove') {
+          await cnx.removeShare(entryId, locale)
+          return Response.json(null)
+        }
         if (isPost) {
           const existing = await cnx.getShare(entryId, locale)
           if (existing) return Response.json(existing)
@@ -721,10 +726,6 @@ export function createHandler({
           }
           await cnx.storeShare(share)
           return Response.json(share)
-        }
-        if (request.method === 'DELETE') {
-          await cnx.removeShare(entryId, locale)
-          return Response.json(null)
         }
         return new Response('Method not allowed', {status: 405})
       }

@@ -2457,7 +2457,7 @@ test('manages share links of entries the user can edit', async () => {
   // Users who can only read the entry see the link but can not change it
   roles = ['reader']
   test.equal(await (await share('GET', ofEntry)).json(), link)
-  test.is((await share('DELETE', ofEntry)).status, 401)
+  test.is((await share('POST', '&operation=remove', target)).status, 401)
 
   // The site looks the link up with its api key
   roles = undefined
@@ -2467,7 +2467,7 @@ test('manages share links of entries the user can edit', async () => {
   test.is((await share('GET', ofEntry)).status, 401)
 
   roles = ['editor']
-  test.is((await share('DELETE', ofEntry)).status, 200)
+  test.is((await share('POST', '&operation=remove', target)).status, 200)
   test.equal(await (await share('GET', ofEntry)).json(), null)
   roles = undefined
   test.equal(await (await share('GET', `&id=${link.id}`)).json(), null)
