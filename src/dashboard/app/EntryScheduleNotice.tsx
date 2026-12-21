@@ -7,7 +7,9 @@ import {
   Timestamp
 } from '#/components.js'
 import type {EntrySchedule, ScheduleAction} from '#/core/EntrySchedule.js'
-import {useTransition} from 'react'
+import {useSetAtom} from 'jotai'
+import {useEffect, useState, useTransition} from 'react'
+import {syncAtom} from '../atoms/graph.js'
 import {IcRoundSchedule, IcRoundWarning} from '../icons.js'
 
 export interface EntryScheduleNoticeProps {
@@ -25,13 +27,18 @@ const titles = {
   unpublish: 'Unpublishing is scheduled'
 }
 
+const dueTitles = {
+  publish: 'Publishing…',
+  unpublish: 'Unpublishing…'
+}
+
 const failedTitles = {
   publish: 'Scheduled publishing failed',
   unpublish: 'Scheduled unpublishing failed'
 }
 
-/** How long the scheduled task can take to get to a schedule */
-const graceTime = 5 * 60 * 1000
+/** How often to look for the change once a schedule is due */
+const dueSyncInterval = 10_000
 
 /** Tells when a version changes status on its own, to change or cancel it */
 export function EntryScheduleNotice({
@@ -48,7 +55,13 @@ export function EntryScheduleNotice({
   const verb = action === 'publish' ? 'published' : 'unpublished'
   const by = schedule.by?.name ? `, scheduled by ${schedule.by.name}` : ''
   const {error} = schedule
-  const overdue = Date.parse(schedule.at) + graceTime < Date.now()
+  const due = useDue(schedule.at)
+  const sync = useSetAtom(syncAtom)
+  useEffect(() => {
+    if (!due || error) return
+    const interval = setInterval(() => void sync(), dueSyncInterval)
+    return () => clearInterval(interval)
+  }, [due, error, sync])
   const at = <Timestamp date={schedule.at} format="datetime" />
   return (
     <Alert
@@ -56,7 +69,9 @@ export function EntryScheduleNotice({
       icon={error ? IcRoundWarning : IcRoundSchedule}
       role="status"
     >
-      <AlertTitle>{(error ? failedTitles : titles)[action]}</AlertTitle>
+      <AlertTitle>
+        {(error ? failedTitles : due ? dueTitles : titles)[action]}
+      </AlertTitle>
       <AlertDescription>
         {error ? (
           <>
@@ -64,7 +79,7 @@ export function EntryScheduleNotice({
             {by}, but it failed: {error.replace(/\.$/, '')}. It is tried again
             each time the scheduled task runs.
           </>
-        ) : overdue ? (
+        ) : due ? (
           <>
             {subject} will be {verb} the next time the scheduled task runs. It
             was set for {at}
@@ -101,4 +116,19 @@ export function EntryScheduleNotice({
       )}
     </Alert>
   )
+}
+
+/** Whether the time of a schedule has passed, updated when it does */
+function useDue(at: string) {
+  const time = Date.parse(at)
+  const [due, setDue] = useState(() => time <= Date.now())
+  useEffect(() => {
+    const delay = time - Date.now()
+    setDue(delay <= 0)
+    // setTimeout cannot wait longer than about 24 days
+    if (delay <= 0 || delay > 2 ** 31 - 1) return
+    const timer = setTimeout(() => setDue(true), delay)
+    return () => clearTimeout(timer)
+  }, [time])
+  return due
 }
