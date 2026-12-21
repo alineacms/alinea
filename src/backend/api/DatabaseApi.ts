@@ -1,10 +1,12 @@
 import type {
   DraftsApi,
   RequestContext,
+  ScheduleLogApi,
   UploadResponse,
   UploadsApi,
   UserApi
 } from '#/core/Connection.js'
+import type {ScheduleRun} from '#/core/EntrySchedule.js'
 import {type Draft, type DraftKey} from '#/core/Draft.js'
 import {createId} from '#/core/Id.js'
 import type {User, UserInput} from '#/core/User.js'
@@ -16,6 +18,7 @@ import PLazy from 'p-lazy'
 import {
   and,
   Builder,
+  desc,
   Column,
   ColumnType,
   type Database,
@@ -58,7 +61,22 @@ const BlobTable = table('alinea_blob', {
   usedAt: column.integer().notNull()
 })
 
-const tables = [UploadTable, UserTable, UserRoleTable, BlobTable]
+/** The runs of the scheduled task, see EntrySchedule */
+const ScheduleRunTable = table('alinea_schedule_run', {
+  id: column.id(),
+  /** When it ran, in seconds */
+  ranAt: column.integer().notNull(),
+  /** The run as json */
+  run: column.text().notNull()
+})
+
+const tables = [
+  UploadTable,
+  UserTable,
+  UserRoleTable,
+  BlobTable,
+  ScheduleRunTable
+]
 
 /** Parameters bound per statement: D1 allows 100, the fewest of all drivers. */
 const maxParams = 100
@@ -67,6 +85,8 @@ const blobsPerStatement = 50
 /** Rows per insert, each binding its sha, content and usedAt. */
 const blobsPerInsert = Math.floor(maxParams / 3)
 const day = 24 * 60 * 60
+/** Runs of the scheduled task are kept this long. */
+const scheduleRunRetention = 7 * day
 /** Blobs no instance read or stored for this long are removed. */
 const blobRetention = 30 * day
 /** The last removal of unused blobs, per database, in seconds. */
@@ -83,7 +103,9 @@ const selectUser = {
   )
 }
 
-export class DatabaseApi implements DraftsApi, UploadsApi, UserApi, BlobStore {
+export class DatabaseApi
+  implements DraftsApi, UploadsApi, UserApi, BlobStore, ScheduleLogApi
+{
   #context: RequestContext
   #db: Promise<Database>
 
@@ -190,6 +212,25 @@ export class DatabaseApi implements DraftsApi, UploadsApi, UserApi, BlobStore {
         .catch(() => insertMissingBlobs(db, rows))
     }
     await removeUnusedBlobs(db, now)
+  }
+
+  async logScheduleRun(run: ScheduleRun): Promise<void> {
+    const db = await this.#db
+    const ranAt = Math.floor(Date.parse(run.ranAt) / 1000)
+    await db.insert(ScheduleRunTable).values({ranAt, run: JSON.stringify(run)})
+    await db
+      .delete(ScheduleRunTable)
+      .where(lt(ScheduleRunTable.ranAt, ranAt - scheduleRunRetention))
+  }
+
+  async lastScheduleRun(): Promise<ScheduleRun | undefined> {
+    const db = await this.#db
+    const row = await db
+      .select(ScheduleRunTable.run)
+      .from(ScheduleRunTable)
+      .orderBy(desc(ScheduleRunTable.ranAt), desc(ScheduleRunTable.id))
+      .get()
+    return row ? (JSON.parse(row) as ScheduleRun) : undefined
   }
 
   async enrichUser(user: User): Promise<User> {

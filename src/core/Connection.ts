@@ -3,6 +3,7 @@ import type {CommitRequest} from './db/CommitRequest.js'
 import type {Mutation} from './db/Mutation.js'
 import type {Draft, DraftKey} from './Draft.js'
 import type {EntryRecord} from './EntryRecord.js'
+import type {ScheduleRun, ScheduleStatus} from './EntrySchedule.js'
 import type {AnyQueryResult, GraphQuery} from './Graph.js'
 import type {GetBlobsOptions} from './source/Source.js'
 import type {ReadonlyTree} from './source/Tree.js'
@@ -34,12 +35,19 @@ export interface BackendCapabilities {
   users: boolean
 }
 
+/** Keeps a log of the runs of the scheduled task, see EntrySchedule */
+export interface ScheduleLogApi {
+  logScheduleRun(run: ScheduleRun): Promise<void>
+  /** The last run, if any was logged */
+  lastScheduleRun(): Promise<ScheduleRun | undefined>
+}
+
 export interface CapabilitiesApi {
   capabilities(): Promise<BackendCapabilities>
 }
 
 export interface RemoteConnection
-  extends Connection, AuthApi, CapabilitiesApi {}
+  extends Connection, AuthApi, CapabilitiesApi, Partial<ScheduleLogApi> {}
 
 export interface BrowserConnection extends Connection {
   logout?(): Promise<void>
@@ -54,6 +62,8 @@ export interface LocalConnection
     query: Query
   ): Promise<AnyQueryResult<Query>>
   user(): Promise<User | undefined>
+  /** Whether the scheduled task runs, see EntrySchedule */
+  scheduleStatus?(): Promise<ScheduleStatus>
   /**
    * Listen for the handler running another config than this connection was
    * built with, as after a deploy. Returns a function that stops listening.

@@ -48,6 +48,7 @@ import {
 import {type ComponentType, type ReactNode} from 'react'
 import {
   IcOutlineDrafts,
+  IcRoundSchedule,
   IcRoundArchive,
   IcRoundEdit,
   IcRoundHistory,
@@ -296,6 +297,7 @@ function EntrySidebarStatusItem({
   const type = useAtomValueRaw(typeAtoms(typeName)).type
   const versions = useAtomValueRaw(localeData.versions)
   const policy = useAtomValueRaw(policyAtom)
+  const schedules = useAtomValueRaw(localeData.schedules)
   const [selectedVersion, setSelectedVersion] = useAtom(
     localeData.selectedVersion
   )
@@ -313,6 +315,9 @@ function EntrySidebarStatusItem({
   const meta = hasAuditMetadata(type)
     ? formatMetadata(version?.data.metadata)
     : undefined
+  const scheduleAction =
+    status === 'draft' ? 'publish' : status === 'published' ? 'unpublish' : null
+  const scheduled = scheduleAction && schedules[scheduleAction]
   return (
     <EntrySidebarVersionRow
       selected={selected}
@@ -322,6 +327,12 @@ function EntrySidebarStatusItem({
       meta={meta}
       onClick={() => setSelectedVersion({type: 'status', status})}
     >
+      {scheduled && (
+        <Badge size="sm" icon={IcRoundSchedule}>
+          {scheduleAction === 'publish' ? 'Publishes' : 'Unpublishes'}{' '}
+          <Timestamp date={scheduled.at} format="relative" />
+        </Badge>
+      )}
       {isEditing && <Badge size="sm">Editing</Badge>}
     </EntrySidebarVersionRow>
   )
@@ -344,13 +355,17 @@ function EntrySidebarRevisionItem({
     selectedVersion.ref === revision.ref &&
     selectedVersion.file === revision.file
   const revisionKind = getRevisionKind(revision)
+  const user = revision.user?.name
+  // Credited to who set the schedule, when a schedule carried it out
+  const scheduled = revisionOperation.exec(revision.description ?? '')?.[1]
+  const meta = !scheduled ? user : user ? `Scheduled by ${user}` : 'Scheduled'
   return (
     <EntrySidebarVersionRow
       selected={selected}
       status={revisionKind.status}
       icon={revisionKind.icon}
       title={<Timestamp date={revision.createdAt} />}
-      meta={revision.user?.name}
+      meta={meta}
       onClick={() =>
         setSelectedVersion({
           type: 'history',
@@ -434,9 +449,15 @@ function getRevisionKind(revision: Revision): EntrySidebarRevisionKind {
   return {icon, status}
 }
 
-// Commit messages start with the operation, eg. "(publish) Title"
+// Commit messages start with the operation, eg. "(publish) Title", or
+// "(scheduled publish) Title" when a schedule carried it out and
+// "(scheduled publish failed) Title" when it recorded why that failed
+const revisionOperation = /^\((scheduled )?(\w+)( failed)?\)/
+
 export function revisionStatus(description = ''): EntrySidebarVersionStatus {
-  switch (/^\((\w+)\)/.exec(description)?.[1]) {
+  const operation = revisionOperation.exec(description)
+  if (operation?.[3]) return 'none'
+  switch (operation?.[2]) {
     case 'publish':
       return 'published'
     case 'unpublish':

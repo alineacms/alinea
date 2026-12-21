@@ -1,5 +1,6 @@
 import type {EntryStatus} from './Entry.js'
 import {Entry} from './Entry.js'
+import type {EntrySchedule} from './EntrySchedule.js'
 import type {Related} from './Filter.js'
 
 export interface EntryFields {
@@ -32,6 +33,10 @@ export interface EntryFilterFields extends EntryFields {
    * rich text count too.
    */
   _references: Related<{edge: 'references'}>
+  /** When the draft is published, see `EntrySchedule` */
+  _publishAt: EntrySchedule | null
+  /** When the published version is unpublished, see `EntrySchedule` */
+  _unpublishAt: EntrySchedule | null
 }
 
 export const EntryFields = {
