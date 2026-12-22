@@ -6,6 +6,7 @@ import type {EntryRecord} from './EntryRecord.js'
 import type {ScheduleRun, ScheduleStatus} from './EntrySchedule.js'
 import type {AnyQueryResult, GraphQuery} from './Graph.js'
 import type {GetBlobsOptions} from './source/Source.js'
+import type {SharesApi, ShareStore} from './Share.js'
 import type {ReadonlyTree} from './source/Tree.js'
 import type {User, UserInput} from './User.js'
 
@@ -33,6 +34,8 @@ export interface UserApi {
 
 export interface BackendCapabilities {
   users: boolean
+  /** Entries can be shared with a link to their latest draft */
+  shares?: boolean
 }
 
 /** Keeps a log of the runs of the scheduled task, see EntrySchedule */
@@ -47,7 +50,12 @@ export interface CapabilitiesApi {
 }
 
 export interface RemoteConnection
-  extends Connection, AuthApi, CapabilitiesApi, Partial<ScheduleLogApi> {}
+  extends
+    Connection,
+    AuthApi,
+    CapabilitiesApi,
+    Partial<ScheduleLogApi>,
+    Partial<ShareStore> {}
 
 export interface BrowserConnection extends Connection {
   logout?(): Promise<void>
@@ -55,7 +63,14 @@ export interface BrowserConnection extends Connection {
 
 /** A handler seen from the dashboard or an app: it commits by mutating. */
 export interface LocalConnection
-  extends SyncApi, HistoryApi, DraftsApi, UploadsApi, UserApi, CapabilitiesApi {
+  extends
+    SyncApi,
+    HistoryApi,
+    DraftsApi,
+    UploadsApi,
+    UserApi,
+    CapabilitiesApi,
+    SharesApi {
   mutate(mutations: Array<Mutation>): Promise<{sha: string}>
   previewToken(): Promise<string>
   resolve<Query extends GraphQuery>(

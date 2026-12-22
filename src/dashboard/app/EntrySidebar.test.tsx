@@ -251,6 +251,7 @@ test('starts loading a browser preview without blocking the sidebar', async () =
     })
     return '/preview'
   })
+  localeData.canShare = atom(async () => false)
   const store = createStore()
   store.set(configAtom, cms.config)
   store.set(preloadUserPolicyAtom, localUser, Policy.ALLOW_ALL)
@@ -260,7 +261,8 @@ test('starts loading a browser preview without blocking the sidebar', async () =
   const loading = entrySidebar(store.get, entry, localeData).then(result => {
     sidebar = result
   })
-  await Promise.resolve()
+  // Whether the entry can be shared loads with the page, the url does not
+  await new Promise(resolve => setTimeout(resolve))
 
   expect(previewLoads).toBe(1)
   expect(sidebar!).toBeDefined()

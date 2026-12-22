@@ -8,6 +8,7 @@ import {Entry} from '#/core/Entry.js'
 import {createRecord} from '#/core/EntryRecord.js'
 import type {GraphQuery} from '#/core/Graph.js'
 import {Config} from '#/index.js'
+import {editorCookieName, signEditorSession} from './editorSession.js'
 import {createFilePatch} from '#/core/source/FilePatch.js'
 import {chunkCookieValue} from '#/preview/ChunkCookieValue.js'
 import {PREVIEW_COOKIE_NAME} from '#/preview/PreviewCookies.js'
@@ -42,9 +43,16 @@ const [{NextCMS}, {createHandlerWithDatabase}] = await Promise.all([
   import('./handler.js')
 ])
 
-beforeEach(() => {
+beforeEach(async () => {
   process.env.NEXT_PHASE = 'production-server'
-  nextMocks.cookies = []
+  // Draft mode renders as an editor who opened a preview, unless a test
+  // replaces the cookies
+  nextMocks.cookies = [
+    {
+      name: editorCookieName,
+      value: await signEditorSession('test-api-key')
+    }
+  ]
   nextMocks.draftMode = true
   nextMocks.handlerUrl = new URL('https://example.com/api/cms')
   nextMocks.apiKey = 'test-api-key'
@@ -88,6 +96,46 @@ test('draft mode queries with the preview status unless one is given', async () 
   expect(statuses).toEqual(['preview', 'preferDraft'])
 })
 
+test('a share link shows its entry over published content', async () => {
+  process.env.NEXT_RUNTIME = 'edge'
+  const entry = {id: 'about', status: 'draft', url: '/about'}
+  const queries = Array<{status: unknown; preview: unknown}>()
+  handlerFetch = mock(async (input, init) => {
+    const action = new URL(String(input)).searchParams.get('action')
+    if (action === 'share') {
+      const id = new URL(String(input)).searchParams.get('id')
+      return Response.json(
+        id === 'link'
+          ? {share: {id, entryId: 'about', locale: null, createdAt: 0}, entry}
+          : null
+      )
+    }
+    const {status, preview} = JSON.parse(String(init?.body))
+    queries.push({status, preview})
+    return Response.json(null)
+  })
+  nextMocks.cookies = [{name: '@a/s', value: 'link'}]
+  await new NextCMS(Config.create({schema: {}, workspaces: {}})).resolve({})
+  // A removed link shows the published site, never all drafts
+  nextMocks.cookies = [{name: '@a/s', value: 'gone'}]
+  await new NextCMS(Config.create({schema: {}, workspaces: {}})).resolve({})
+  // Draft mode without the share cookie or an editor session shows no drafts,
+  // nor does a preview cookie the visitor sets, or a forged editor session
+  nextMocks.cookies = []
+  await new NextCMS(Config.create({schema: {}, workspaces: {}})).resolve({})
+  nextMocks.cookies = [
+    ...chunkCookieValue(PREVIEW_COOKIE_NAME, 'forged'),
+    {name: editorCookieName, value: await signEditorSession('other-key')}
+  ]
+  await new NextCMS(Config.create({schema: {}, workspaces: {}})).resolve({})
+  expect(queries).toEqual([
+    {status: 'published', preview: {entry, asPublished: true}},
+    {status: 'published', preview: undefined},
+    {status: 'published', preview: undefined},
+    {status: 'published', preview: undefined}
+  ])
+})
+
 test('skips syncing a bundled database for a matching preview content hash', async () => {
   const contentHash = 'matching-content-hash'
   const syncWith = mock(async () => contentHash)
@@ -107,7 +155,7 @@ test('skips syncing a bundled database for a matching preview content hash', asy
     status: 'draft',
     patch: new Uint8Array()
   })
-  nextMocks.cookies = chunkCookieValue(PREVIEW_COOKIE_NAME, payload)
+  nextMocks.cookies.push(...chunkCookieValue(PREVIEW_COOKIE_NAME, payload))
 
   await cms.resolve({syncInterval: 0})
 
@@ -136,7 +184,7 @@ test('syncs a bundled database for a mismatched preview content hash', async () 
     status: 'draft',
     patch: new Uint8Array()
   })
-  nextMocks.cookies = chunkCookieValue(PREVIEW_COOKIE_NAME, payload)
+  nextMocks.cookies.push(...chunkCookieValue(PREVIEW_COOKIE_NAME, payload))
 
   await cms.resolve({syncInterval: 0})
 
@@ -199,7 +247,7 @@ test('syncs once for a stale preview content hash and still applies the patch', 
     status: entry.status,
     patch
   })
-  nextMocks.cookies = chunkCookieValue(PREVIEW_COOKIE_NAME, payload)
+  nextMocks.cookies.push(...chunkCookieValue(PREVIEW_COOKIE_NAME, payload))
 
   const results = await Promise.all([
     cms.first({id: entry.id, select: Entry}),

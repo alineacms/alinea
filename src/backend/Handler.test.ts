@@ -15,6 +15,8 @@ import {
   type Revision
 } from '#/core/Connection.js'
 import {LocalDB} from '#/database/LocalDB.js'
+import {MemoryShares} from '#/cli/serve/MemoryShares.js'
+import type {EntryShare} from '#/core/Share.js'
 import {Entry} from '#/core/Entry.js'
 import type {ScheduleRun} from '#/core/EntrySchedule.js'
 import {MediaFile, MediaLibrary} from '#/core/media/MediaTypes.js'
@@ -113,7 +115,8 @@ test('reports missing user api capability without listUsers', async () => {
   const response = await handle(capabilitiesRequest(), requestContext())
   test.is(response.status, 200)
   test.equal(await response.json(), {
-    users: false
+    users: false,
+    shares: false
   })
 })
 
@@ -138,7 +141,8 @@ test('reports user api capability when listUsers exists', async () => {
   const response = await handle(capabilitiesRequest(), requestContext())
   test.is(response.status, 200)
   test.equal(await response.json(), {
-    users: true
+    users: true,
+    shares: false
   })
 })
 
@@ -250,7 +254,7 @@ test('includes capabilities with the enriched auth status user', async () => {
   test.is(response.status, 200)
   test.equal(await response.json(), {
     type: AuthResultType.Authenticated,
-    capabilities: {users: false},
+    capabilities: {users: false, shares: false},
     user: {
       email: 'ada@example.com',
       roles: ['admin'],
@@ -2384,4 +2388,109 @@ test('the schedule action is off unless scheduling is enabled', async () => {
     {...requestContext(), isDev: false}
   )
   test.is(response.status, 404)
+})
+
+test('manages share links of entries the user can edit', async () => {
+  const cms = createCMS({
+    schema: {Page},
+    workspaces: {main},
+    roles: {
+      editor: role('Editor', {
+        permissions(policy) {
+          policy.set({allow: {read: true, update: true}})
+        }
+      }),
+      reader: role('Reader', {
+        permissions(policy) {
+          policy.set({allow: {read: true}})
+        }
+      })
+    }
+  })
+  const db = new LocalDB(cms.config)
+  const about = await db.create({
+    type: Page,
+    workspace: 'main',
+    root: 'pages',
+    set: {title: 'About', path: 'about'}
+  })
+  let roles: Array<string> | undefined = ['editor']
+  const shares = new MemoryShares()
+  const handle = createHandler({
+    cms,
+    db,
+    remote(context) {
+      return composeBackend(db, shares, {
+        async verify(): Promise<AuthedContext> {
+          if (!roles) throw new MissingCredentialsError('No user')
+          return {...context, token: 'test', user: {roles, sub: 'ada'}}
+        }
+      })
+    }
+  })
+  const context = {...requestContext(), isDev: false}
+  const share = (method: string, query = '', body?: object) =>
+    handle(
+      new Request(`http://localhost/api?action=share${query}`, {
+        method,
+        headers: {
+          accept: 'application/json',
+          'content-type': 'application/json',
+          authorization: 'Bearer test'
+        },
+        body: body && JSON.stringify(body)
+      }),
+      context
+    )
+  const target = {entryId: about._id, locale: null}
+  const ofEntry = `&entryId=${about._id}`
+
+  const created = await share('POST', '', target)
+  test.is(created.status, 200)
+  const link: EntryShare = await created.json()
+  test.is(link.entryId, about._id)
+  test.ok(link.id.length >= 24)
+  // An entry has one link, asking again answers it
+  test.equal(await (await share('POST', '', target)).json(), link)
+  test.equal(await (await share('GET', ofEntry)).json(), link)
+
+  // Users who can only read the entry see the link but can not change it
+  roles = ['reader']
+  test.equal(await (await share('GET', ofEntry)).json(), link)
+  test.is((await share('POST', '&operation=remove', target)).status, 401)
+
+  // The site looks the link up with its api key
+  roles = undefined
+  const opened = await (await share('GET', `&id=${link.id}`)).json()
+  test.equal(opened.share, link)
+  test.is(opened.entry.id, about._id)
+  test.is((await share('GET', ofEntry)).status, 401)
+
+  roles = ['editor']
+  test.is((await share('POST', '&operation=remove', target)).status, 200)
+  test.equal(await (await share('GET', ofEntry)).json(), null)
+  roles = undefined
+  test.equal(await (await share('GET', `&id=${link.id}`)).json(), null)
+})
+
+test('reports share links missing from a backend that does not store them', async () => {
+  const cms = createCMS({schema: {Page}, workspaces: {main}})
+  const db = new LocalDB(cms.config)
+  const handle = createHandler({
+    cms,
+    db,
+    remote() {
+      return composeBackend(db, {
+        async verify(): Promise<AuthedContext> {
+          throw new MissingCredentialsError('No user')
+        }
+      })
+    }
+  })
+  const capabilities = await handle(capabilitiesRequest(), requestContext())
+  test.equal(await capabilities.json(), {users: false, shares: false})
+  const request = new Request('http://localhost/api?action=share&id=abc', {
+    headers: {accept: 'application/json', 'x-alinea-dev-key': 'test'}
+  })
+  test.is((await handle(request, requestContext())).status, 404)
 })

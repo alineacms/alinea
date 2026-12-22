@@ -36,6 +36,7 @@ import {FileData} from '#/core/media/MediaTypes.js'
 import {assertUploadSize} from '#/core/media/UploadLimits.js'
 import {Permission, Policy, type Resource} from '#/core/Role.js'
 import {getScope} from '#/core/Scope.js'
+import {createShareId, type EntryShare, type SharedEntry} from '#/core/Share.js'
 import {ShaMismatchError} from '#/core/source/ShaMismatchError.js'
 import {type RemoteSource, sourceFromTree} from '#/core/source/Source.js'
 import type {User, UserInput} from '#/core/User.js'
@@ -44,7 +45,7 @@ import {within} from '#/core/util/Async.js'
 import {isRecord} from '#/core/util/Objects.js'
 import {fileVersions} from '#/core/util/EntryFilenames.js'
 import {isAbsolute, normalize, relative} from '#/core/util/Paths.js'
-import {array, number, object, optional, string} from 'cito'
+import {array, nullable, number, object, optional, string} from 'cito'
 import PLazy from 'p-lazy'
 import {InvalidCredentialsError, MissingCredentialsError} from './Auth.js'
 import {HandleAction} from './HandleAction.js'
@@ -61,6 +62,11 @@ import {createThrottledSync, syncWait} from './util/Syncable.js'
 const PrepareBody = object({
   filename: string,
   size: optional(number)
+})
+
+const ShareBody = object({
+  entryId: string,
+  locale: nullable(string)
 })
 
 export interface Handler {
@@ -650,6 +656,78 @@ export function createHandler({
         for (const entry of entries) policy.assert(Permission.Read, entry)
         const result = revisionId ? record : await cnx.revisions(file)
         return Response.json(result ?? null)
+      }
+
+      // Share links
+      if (action === HandleAction.Share) {
+        expectJson()
+        if (
+          !cnx.findShare ||
+          !cnx.storeShare ||
+          !cnx.getShare ||
+          !cnx.removeShare
+        )
+          throw new HttpError(
+            ErrorCode.NotFound,
+            'This backend does not store share links'
+          )
+        // The site looks up the link a visitor opened with its api key, the
+        // dashboard manages the links of entries
+        const shareId = params.get('id')
+        if (request.method === 'GET' && shareId) {
+          const share = await cnx.findShare(shareId)
+          if (!share) return Response.json(null)
+          await periodicSync(cnx, cms.config.syncInterval)
+          const entry = await local.first({
+            select: Entry,
+            id: share.entryId,
+            locale: share.locale,
+            status: 'preferDraft'
+          })
+          const shared: SharedEntry | null = entry ? {share, entry} : null
+          return Response.json(shared)
+        }
+        const user = expectUser()
+        const isPost = request.method === 'POST'
+        const {entryId, locale} = isPost
+          ? ShareBody(await body)
+          : {
+              entryId: string(params.get('entryId')),
+              locale: params.get('locale') || null
+            }
+        const entry = await local.first({
+          select: Entry,
+          id: entryId,
+          locale,
+          status: 'preferDraft'
+        })
+        if (!entry) throw new HttpError(ErrorCode.NotFound, 'Entry not found')
+        const policy = await user.policy()
+        if (request.method === 'GET') {
+          policy.assert(Permission.Read, entry)
+          return Response.json((await cnx.getShare(entryId, locale)) ?? null)
+        }
+        // Who may edit the entry decides who sees its drafts
+        policy.assert(Permission.Update, entry)
+        // Sites route only GET and POST to the handler
+        if (isPost && params.get('operation') === 'remove') {
+          await cnx.removeShare(entryId, locale)
+          return Response.json(null)
+        }
+        if (isPost) {
+          const existing = await cnx.getShare(entryId, locale)
+          if (existing) return Response.json(existing)
+          const share: EntryShare = {
+            id: createShareId(),
+            entryId,
+            locale,
+            createdAt: Date.now(),
+            createdBy: user.claims.name ?? user.claims.email
+          }
+          await cnx.storeShare(share)
+          return Response.json(share)
+        }
+        return new Response('Method not allowed', {status: 405})
       }
 
       // Syncable

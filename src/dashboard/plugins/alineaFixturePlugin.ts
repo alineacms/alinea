@@ -169,8 +169,32 @@ const fixtureUser = {
 class FixtureDB extends EntryStore {
   events: EventTarget = new EventTarget()
 
+  shares = new Map()
+
   capabilities() {
-    return Promise.resolve({users: true})
+    return Promise.resolve({users: true, shares: true})
+  }
+
+  getShare(entryId, locale) {
+    return Promise.resolve(this.shares.get(entryId + '.' + (locale ?? '')))
+  }
+
+  createShare(entryId, locale) {
+    const key = entryId + '.' + (locale ?? '')
+    const share = this.shares.get(key) ?? {
+      id: 'fixture-share-' + entryId,
+      entryId,
+      locale,
+      createdAt: Date.now(),
+      createdBy: fixtureUser.name
+    }
+    this.shares.set(key, share)
+    return Promise.resolve(share)
+  }
+
+  removeShare(entryId, locale) {
+    this.shares.delete(entryId + '.' + (locale ?? ''))
+    return Promise.resolve()
   }
 
   previewToken() {
