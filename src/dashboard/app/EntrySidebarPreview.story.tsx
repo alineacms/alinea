@@ -1,6 +1,7 @@
 import type {EntryLocaleAtoms} from '#/dashboard/atoms/entry.js'
 import {ReactiveNode} from '#/dashboard/atoms/ReactiveNode.js'
 import {atomWithPending} from '#/dashboard/atoms/utils.js'
+import {previewMetadataAtom} from '#/dashboard/atoms/preview.js'
 import {atom, useAtomValueRaw, useSetAtom} from 'jotai'
 import {useMemo} from 'react'
 import {EntrySidebarBrowserPreview} from './EntrySidebarPreview.js'
@@ -59,14 +60,21 @@ function RefreshPreviewUrlButton() {
   return <button onClick={() => refresh()}>Refresh preview URL</button>
 }
 
+function PreviewMetadataTitle() {
+  const metadata = useAtomValueRaw(previewMetadataAtom)
+  return <output>{metadata?.title ?? 'No metadata'}</output>
+}
+
 interface EntrySidebarPreviewStoryProps {
   previewUrl?: string
   entryId?: string
+  closed?: boolean
 }
 
 export function EntrySidebarPreviewStory({
   previewUrl,
-  entryId
+  entryId,
+  closed
 }: EntrySidebarPreviewStoryProps) {
   const previewData = useMemo(
     () =>
@@ -83,7 +91,8 @@ export function EntrySidebarPreviewStory({
     <>
       <PreviewTitleField />
       <RefreshPreviewUrlButton />
-      <EntrySidebarBrowserPreview localeData={previewData} />
+      <PreviewMetadataTitle />
+      {!closed && <EntrySidebarBrowserPreview localeData={previewData} />}
     </>
   )
 }

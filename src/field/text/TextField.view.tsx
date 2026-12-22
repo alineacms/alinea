@@ -8,11 +8,15 @@ import {
 } from '#/dashboard/hooks.js'
 import {TextField} from '#/field/text.js'
 import {useSetAtom} from 'jotai'
-import {memo, useContext} from 'react'
+import {createContext, memo, useContext} from 'react'
 
 export interface TextInputProps {
   field: TextField
 }
+
+// Lets a parent view suggest placeholders computed at runtime, such as the
+// metadata the previewed page renders
+export const TextFieldPlaceholders = createContext(new Map<TextField, string>())
 
 export const TextFieldView = memo(function TextFieldView({
   field
@@ -22,6 +26,7 @@ export const TextFieldView = memo(function TextFieldView({
   const setFieldNode = useSetAtom(fieldNode.value)
   const options = useFieldOptions(field)
   const error = useFieldError(field)
+  const placeholder = useContext(TextFieldPlaceholders).get(field)
   // An untranslated text shows what is to be translated, unless the field
   // has a placeholder of its own
   const translation = useContext(FieldTranslationValue)
@@ -41,6 +46,7 @@ export const TextFieldView = memo(function TextFieldView({
         setFieldNode(value)
       }}
       placeholder={
+        placeholder ??
         options.placeholder ??
         (typeof translation === 'string' ? translation : undefined) ??
         (options.inline ? options.label : undefined)

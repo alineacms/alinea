@@ -189,6 +189,9 @@ export function EntrySidebarBrowserPreview({
     previewPayload.current = undefined
   }, [previewUrl])
 
+  // The metadata is that of the page in the frame, not of what comes after it
+  useEffect(() => () => setMetadata(undefined), [previewUrl, setMetadata])
+
   useEffect(() => {
     const windows = previewWindows.current
     previewPayload.current = undefined

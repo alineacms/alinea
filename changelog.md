@@ -20,6 +20,8 @@
 - List fields take `compact` for short rows, eg. the options of a select.
 - A text field that is not translated yet shows the text of another language
   as its placeholder, unless it has a `placeholder` of its own.
+- Empty SEO and Open Graph fields show what the previewed page renders as their
+  placeholder.
 - Search lists entries whose title equals or starts with the search first, then
   titles that contain it, then titles with all of its words, then the rest.
 - `SortableListGroup` lets items move between the sortable lists in it, and
