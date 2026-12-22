@@ -107,8 +107,10 @@ export interface PreviewToolbarProps extends StyleProps, AriaProps, DataProps {
   reloading?: boolean
   /** Accessible labels of the buttons */
   labels?: PreviewToolbarLabels
-  /** Extra controls, placed between the navigation and the open button */
+  /** Extra controls, placed after the navigation */
   children?: ReactNode
+  /** Extra buttons, placed before the open button */
+  actions?: ReactNode
 }
 
 /** Browser-like controls above a PreviewFrame */
@@ -121,6 +123,7 @@ export function PreviewToolbar({
   labels,
   className,
   children,
+  actions,
   'aria-label': ariaLabel = 'Preview',
   ...props
 }: PreviewToolbarProps) {
@@ -166,16 +169,22 @@ export function PreviewToolbar({
         />
       </div>
       {children}
-      <Button
-        variant="ghost"
-        size="icon"
-        icon={IcRoundOpenInNew}
-        data-slot="preview-toolbar-open"
-        aria-label={labels?.open ?? 'Open preview in new tab'}
-        className={styles.PreviewToolbar.open()}
-        disabled={!onOpen}
-        onClick={onOpen}
-      />
+      <div
+        role="group"
+        data-slot="preview-toolbar-actions"
+        className={styles.PreviewToolbar.actions()}
+      >
+        {actions}
+        <Button
+          variant="ghost"
+          size="icon"
+          icon={IcRoundOpenInNew}
+          data-slot="preview-toolbar-open"
+          aria-label={labels?.open ?? 'Open preview in new tab'}
+          disabled={!onOpen}
+          onClick={onOpen}
+        />
+      </div>
     </ToolbarPrimitive>
   )
 }

@@ -16,6 +16,7 @@ import {mediaAltText} from '#/core/media/MediaAltField.js'
 import {MediaLocation} from '#/core/media/MediaLocation.js'
 import {FileData} from '#/core/media/MediaTypes.js'
 import {Permission} from '#/core/Role.js'
+import type {EntryShare} from '#/core/Share.js'
 import {Root} from '#/core/Root.js'
 import {createFilePatch} from '#/core/source/FilePatch.js'
 import {Type, type EntryDefaultView} from '#/core/Type.js'
@@ -45,7 +46,7 @@ import {entryRevisionAtom, shaAtom} from './graph.js'
 import {getPreviewToken, retryPreviewToken} from './preview.js'
 import {ReactiveNode, rebasedEdits} from './ReactiveNode.js'
 import {requestUploadsAtom} from './upload.js'
-import {policyAtom, userAtom} from './user.js'
+import {canShareEntriesAtom, policyAtom, userAtom} from './user.js'
 import {atomWithPending, dispense, loader} from './utils.js'
 import {keptEditsAtom} from './version.js'
 
@@ -742,6 +743,30 @@ export class EntryLocaleAtoms {
       unpublish: published && EntrySchedule.read(published.data, 'unpublish')
     }
   })
+  /**
+   * Editors can share the site preview of the latest draft with a link,
+   * entries without one have nothing to show
+   */
+  canShare = atom(async get => {
+    if (get(this.entry.preview) !== true) return false
+    if (!(await get(canShareEntriesAtom))) return false
+    return get(policyAtom).get(this.#activeEntry(get)).update
+  })
+  #changedShare = atom<{share: EntryShare | undefined}>()
+  /** The link that shares the latest draft, if it is shared */
+  shareReady = atom(async get => {
+    const changed = get(this.#changedShare)
+    if (changed) return changed.share
+    return get(clientAtom).getShare(this.entry.id, this.requestedLocale)
+  })
+  #share = unwrap(this.shareReady, previous => previous)
+  /** The loaded link, set when the share dialog changes it */
+  share = atom(
+    get => get(this.#share),
+    (_get, set, share: EntryShare | undefined) => {
+      set(this.#changedShare, {share})
+    }
+  )
   /** The schedule the dialog sets, with how the scheduled task is doing */
   scheduling = atom<EntryScheduling | undefined>(undefined)
   /** Open the schedule dialog once the status of the task is known */

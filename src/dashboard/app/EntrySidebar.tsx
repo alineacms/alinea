@@ -69,6 +69,8 @@ export interface EntrySidebarProps {
   previousVersionsOpen: boolean
   /** The entry a preview component renders, loaded with the page */
   previewEntry?: Entry
+  /** The preview shows if the draft is shared, its share loaded with the page */
+  canShare?: boolean
   onOpenChange?: (isOpen: boolean) => void
 }
 
@@ -90,11 +92,14 @@ export async function entrySidebar(
     selectedTab === 'history' ? get(entry.previousVersionsOpen) : false
   if (!isOpen) return {entry, localeData, selectedTab, previousVersionsOpen}
   let previewEntry: Entry | undefined
+  let canShare = false
   switch (selectedTab) {
     case 'preview': {
       const preview = get(entry.preview)
       if (preview === true) void get(localeData.previewUrlReady)
       else if (preview) previewEntry = await get(localeData.previewEntryReady)
+      canShare = await get(localeData.canShare)
+      if (canShare) await get(localeData.shareReady)
       break
     }
     case 'history':
@@ -108,7 +113,14 @@ export async function entrySidebar(
       await get(entry.incomingReferencesReady)
       break
   }
-  return {entry, localeData, selectedTab, previousVersionsOpen, previewEntry}
+  return {
+    entry,
+    localeData,
+    selectedTab,
+    previousVersionsOpen,
+    previewEntry,
+    canShare
+  }
 }
 
 function entrySidebarTabs(
@@ -126,6 +138,7 @@ export function EntrySidebar({
   selectedTab,
   previousVersionsOpen,
   previewEntry,
+  canShare,
   onOpenChange
 }: EntrySidebarProps) {
   const typeName = useAtomValueRaw(entry.type)
@@ -164,6 +177,7 @@ export function EntrySidebar({
               className={styles.EntrySidebar.previewPanel()}
             >
               <EntrySidebarPreview
+                canShare={canShare}
                 entry={entry}
                 localeData={localeData}
                 previewEntry={previewEntry}

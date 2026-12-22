@@ -23,7 +23,7 @@ import {assert} from '#/core/util/Assert.js'
 import {isOutdatedDashboardError} from '#/core/OutdatedDashboardError.js'
 import {isRecord} from '#/core/util/Objects.js'
 import {activityAtom} from '../atoms/activity.js'
-import {clientAtom, configAtom} from '../atoms/core.js'
+import {configAtom} from '../atoms/core.js'
 import {EntryActions} from './EntryActions.js'
 import type {EntryAtoms, EntryLocaleAtoms} from '../atoms/entry.js'
 import {loadMoveTargetsAtom, type MoveTargets} from '../atoms/move.js'
@@ -60,7 +60,6 @@ import {
   IcRoundPublishedWithChanges,
   IcRoundSave,
   IcRoundSchedule,
-  IcRoundShare,
   IcRoundSync,
   IcRoundVisibilityOff
 } from '../icons.js'
@@ -71,7 +70,6 @@ import {
   entryScheduleActions
 } from './EntryHeaderActions.js'
 import {EntryScheduleDialog} from './EntryScheduleDialog.js'
-import {type EntryShareRequest, EntryShareDialog} from './EntryShareDialog.js'
 import {EntrySidebarToggle} from './EntrySidebarToggle.js'
 import {EntryTranslations} from './EntryTranslations.js'
 import {
@@ -204,8 +202,6 @@ const badgeIcon = {
 }
 
 export interface EntryHeaderProps {
-  /** The entry can be shared with a link to its latest draft */
-  canShare?: boolean
   controls?: ReactNode
   entry: EntryAtoms
   localeData: EntryLocaleAtoms
@@ -217,7 +213,6 @@ export interface EntryHeaderProps {
 }
 
 export function EntryHeader({
-  canShare = false,
   controls,
   entry,
   localeData,
@@ -258,7 +253,6 @@ export function EntryHeader({
   const schedule = useSetAtom(localeData.schedule)
   const loadRemovePlan = useSetAtom(loadRemovePlanAtom)
   const loadMoveTargets = useSetAtom(loadMoveTargetsAtom)
-  const client = useAtomValueRaw(clientAtom)
   const deleteEntries = useSetAtom(deleteEntriesAtom)
   const archiveEntries = useSetAtom(archiveEntriesAtom)
   const replaceFile = useSetAtom(localeData.replaceFile)
@@ -293,7 +287,6 @@ export function EntryHeader({
   const [removing, setRemoving] = useState<EntryHeaderRemoval>()
   const [scheduling, setScheduling] = useAtom(localeData.scheduling)
   const openScheduling = useSetAtom(localeData.openScheduling)
-  const [sharing, setSharing] = useState<EntryShareRequest>()
 
   function runAction(action: () => void | Promise<void>) {
     startTransition(async () => {
@@ -337,14 +330,6 @@ export function EntryHeader({
     if (store.get(archiveDirectlyAtom)) return archive()
     const plan = await loadRemovePlan([{...activeVersion, hasChildren}])
     setRemoving({action: 'archive', plan})
-  }
-
-  // The link loads before the dialog opens, the menu shows it is busy
-  async function openShareDialog() {
-    assert(activeVersion)
-    const target = {entryId: activeVersion.id, locale: activeVersion.locale}
-    const share = await client.getShare(target.entryId, target.locale)
-    setSharing({target, title: selectedEntry.title, share})
   }
 
   async function deleteAndNavigate(plan: RemovePlan) {
@@ -493,14 +478,6 @@ export function EntryHeader({
   }
 
   const menuItems: Array<EntryHeaderMenuItem> = []
-  // Shares the saved draft, also while there are unsaved edits
-  if (canShare && access.update && !isRevision && !untranslated)
-    menuItems.push({
-      id: 'share',
-      label: 'Share draft…',
-      action: openShareDialog,
-      icon: IcRoundShare
-    })
   const actions = entryHeaderActions({
     access,
     activeStatus,
@@ -677,10 +654,6 @@ export function EntryHeader({
         failure={invalid}
         onClose={() => setInvalid(undefined)}
         onPublish={runAction}
-      />
-      <EntryShareDialog
-        request={sharing}
-        onClose={() => setSharing(undefined)}
       />
       <MoveDialog targets={moving} onClose={() => setMoving(undefined)} />
       <EntryScheduleDialog

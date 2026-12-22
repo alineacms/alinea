@@ -2,7 +2,7 @@ import {cms, db} from '#/dashboard/fixture/cms.ts?alinea'
 import {StoryProvider} from '#/dashboard/StoryProvider.js'
 import type {EntryShare} from '#/core/Share.js'
 import {useState} from 'react'
-import {type EntryShareRequest, EntryShareDialog} from './EntryShareDialog.js'
+import {EntryShareDialog} from './EntryShareDialog.js'
 
 const target = {entryId: 'about', locale: null}
 // The link is served by the handler of the site
@@ -16,17 +16,20 @@ interface EntryShareDialogStoryProps {
   share?: EntryShare
 }
 
-function EntryShareDialogStory({share}: EntryShareDialogStoryProps) {
-  const open = (): EntryShareRequest => ({target, title: 'About us', share})
-  const [request, setRequest] = useState<EntryShareRequest | undefined>(open)
+function EntryShareDialogStory(props: EntryShareDialogStoryProps) {
+  const [open, setOpen] = useState(true)
+  const [share, setShare] = useState(props.share)
   return (
     <StoryProvider client={db} config={config}>
-      <button type="button" onClick={() => setRequest(open())}>
+      <button type="button" onClick={() => setOpen(true)}>
         Share draft
       </button>
       <EntryShareDialog
-        request={request}
-        onClose={() => setRequest(undefined)}
+        open={open}
+        target={target}
+        share={share}
+        onShareChange={setShare}
+        onClose={() => setOpen(false)}
       />
     </StoryProvider>
   )

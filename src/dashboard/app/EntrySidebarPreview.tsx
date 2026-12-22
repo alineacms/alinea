@@ -1,4 +1,10 @@
-import {List, ListEmpty, PreviewFrame, PreviewToolbar} from '#/components.js'
+import {
+  Button,
+  List,
+  ListEmpty,
+  PreviewFrame,
+  PreviewToolbar
+} from '#/components.js'
 import type {Entry} from '#/core/Entry.js'
 import type {Preview} from '#/core/Preview.js'
 import type {EntryAtoms, EntryLocaleAtoms} from '#/dashboard/atoms/entry.js'
@@ -6,13 +12,16 @@ import {previewMetadataAtom} from '#/dashboard/atoms/preview.js'
 import {PreviewAction, type PreviewMessage} from '#/preview/PreviewMessage.js'
 import {styler} from '@alinea/styler'
 import {atom, useAtomValueRaw, useAtomValueRawSync, useSetAtom} from 'jotai'
-import {useEffect, useMemo, useRef, useState} from 'react'
-import {IcRoundVisibilityOff} from '../icons.js'
+import {type ReactNode, useEffect, useMemo, useRef, useState} from 'react'
+import {IcRoundShare, IcRoundVisibilityOff} from '../icons.js'
+import {EntryShareDialog} from './EntryShareDialog.js'
 import css from './EntrySidebarPreview.module.css'
 
 const styles = styler(css)
 
 export interface EntrySidebarPreviewProps {
+  /** Show the share button, the share of the entry is loaded */
+  canShare?: boolean
   entry: EntryAtoms
   localeData: EntryLocaleAtoms
   /** The preview entry loaded by the page atom */
@@ -20,6 +29,7 @@ export interface EntrySidebarPreviewProps {
 }
 
 export function EntrySidebarPreview({
+  canShare,
   entry,
   localeData,
   previewEntry
@@ -32,13 +42,53 @@ export function EntrySidebarPreview({
       </EntrySidebarPreviewMessage>
     )
   if (preview === true)
-    return <EntrySidebarBrowserPreview localeData={localeData} />
+    return (
+      <EntrySidebarBrowserPreview
+        localeData={localeData}
+        actions={
+          canShare && <EntrySidebarShareButton localeData={localeData} />
+        }
+      />
+    )
   return (
     <EntrySidebarComponentPreview
       localeData={localeData}
       preview={preview}
       previewEntry={previewEntry}
     />
+  )
+}
+
+interface EntrySidebarShareButtonProps {
+  localeData: EntryLocaleAtoms
+}
+
+/** Opens the share dialog, highlighted while the draft is shared */
+function EntrySidebarShareButton({localeData}: EntrySidebarShareButtonProps) {
+  const share = useAtomValueRawSync(localeData.share)
+  const setShare = useSetAtom(localeData.share)
+  const [isOpen, setOpen] = useState(false)
+  return (
+    <>
+      <Button
+        variant={share ? 'solid' : 'ghost'}
+        color={share ? 'secondary' : 'neutral'}
+        size="icon"
+        icon={IcRoundShare}
+        aria-label={share ? 'Draft is shared with a link' : 'Share draft'}
+        onClick={() => setOpen(true)}
+      />
+      <EntryShareDialog
+        open={isOpen}
+        target={{
+          entryId: localeData.entry.id,
+          locale: localeData.requestedLocale
+        }}
+        share={share}
+        onShareChange={setShare}
+        onClose={() => setOpen(false)}
+      />
+    </>
   )
 }
 
@@ -95,6 +145,8 @@ function EntrySidebarPreviewMessage({
 }
 
 export interface EntrySidebarBrowserPreviewProps {
+  /** Extra buttons in the toolbar, before the open button */
+  actions?: ReactNode
   localeData: Pick<EntryLocaleAtoms, 'previewUrlState' | 'retryPreviewUrl'> &
     Partial<
       Pick<EntryLocaleAtoms, 'previewPayloadSignal' | 'updatePreviewPayload'>
@@ -102,6 +154,7 @@ export interface EntrySidebarBrowserPreviewProps {
 }
 
 export function EntrySidebarBrowserPreview({
+  actions,
   localeData
 }: EntrySidebarBrowserPreviewProps) {
   const [previewUrlPending, previewUrl] = useAtomValueRawSync(
@@ -244,6 +297,7 @@ export function EntrySidebarBrowserPreview({
         onForward={previewUrl ? () => post(PreviewAction.Next) : undefined}
         onReload={reloadPreview}
         onOpen={previewUrl ? openPreview : undefined}
+        actions={actions}
       />
       <PreviewFrame
         key={`${previewUrl}:${frameVersion}`}
