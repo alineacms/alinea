@@ -113,17 +113,30 @@ export function searchQuery(
   const search = sql.identifier(getTable(EntrySearchTable).name)
   const match = sql`${search} match ${terms}`
   const relevance = sql<number>`bm25(${search}, 20, 1)`
-  const titlePrefix = tokens.length
-    ? sql<number>`case
-        when instr(lower(trim(${entry.title})), ${tokens[0]!.toLowerCase()}) = 1
-        then -1000000 else 0 end`
-    : sql.value(0)
+  const text = [input].flat().join(' ').trim().toLowerCase()
+  const phrase = `"${tokens.join(' ')}"*`
+  // Uncorrelated, so each runs once per query rather than once per row.
+  function matches(terms: string): Sql<boolean> {
+    return sql<boolean>`${search}.rowid in (select rowid from ${search}
+      where ${search} match ${terms})`
+  }
+  // The title equals the search, starts with it, contains it as a phrase or
+  // matches all of its words, or the body contains it as a phrase; bm25 orders
+  // each tier. SQLite lowers ASCII only and keeps accents, so a title with
+  // other capitals or accents falls to the phrase tier, which the index matches.
+  const tier = sql<number>`case
+    when lower(trim(${entry.title})) = ${text} then 0
+    when instr(lower(trim(${entry.title})), ${text}) = 1 then 1
+    when ${matches(`{title}: ${phrase}`)} then 2
+    when ${matches(`{title}: (${terms})`)} then 3
+    when ${matches(`{body}: ${phrase}`)} then 4
+    else 5 end`
   return {
     target: search,
     identity: sql<boolean>`${search}.rowid = ${entry.rowid}`,
     condition: tokens.length ? sql<boolean>`${match}` : sql.value(false),
     rank: tokens.length
-      ? sql<number>`${titlePrefix} + ${relevance}`
+      ? sql<number>`${tier} * 1000000 + ${relevance}`
       : sql.value(0),
     snippet(start: HasSql, end: HasSql, cutOff: HasSql, limit: HasSql) {
       return tokens.length
