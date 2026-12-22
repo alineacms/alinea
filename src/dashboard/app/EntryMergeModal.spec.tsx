@@ -7,67 +7,65 @@ import {
   Publish
 } from './EntryMergeModal.stories.js'
 
-test('resolves fields both editors changed', async ({mount, page}) => {
+test('saves once every conflict has a choice', async ({mount, page}) => {
   await mount(<ListsAndRichText />)
   await expect(
     page.getByText('Sam saved this page while you were editing')
   ).toBeVisible()
-  await expect(page.getByText(/Merged automatically: Intro/)).toBeVisible()
-  const title = page.getByRole('radiogroup', {name: 'Title'})
-  // Both values show, yours is kept unless the editor picks theirs
-  await expect(title.getByText('Spring sale starts Monday')).toBeVisible()
-  await expect(title.getByText('Spring sale', {exact: true})).toBeVisible()
-  await expect(title.getByRole('radio', {name: 'Yours'})).toBeChecked()
+  const apply = page.getByRole('button', {name: 'Apply and save draft'})
+  // Neither change is dropped without a choice
+  await expect(page.getByRole('radio', {checked: true})).toHaveCount(0)
+  await expect(apply).toBeDisabled()
+  await expect(page.getByText('3 left to choose')).toBeVisible()
+  const title = page.getByRole('radiogroup', {name: 'Title', exact: true})
   await title.getByText("Sam's").click()
   await expect(title.getByRole('radio', {name: "Sam's"})).toBeChecked()
-  // Rich text paragraphs have no ids to pair, so it is yours or theirs
-  const body = page.getByRole('radiogroup', {name: 'Body'})
-  await expect(body.getByRole('radio')).toHaveCount(2)
-  await expect(body.getByRole('radio', {name: 'Yours'})).toBeChecked()
-  const sections = page.getByRole('radiogroup', {name: 'Sections'})
-  await expect(sections.getByText('1 added · 1 removed')).toBeVisible()
-  await page.getByRole('button', {name: 'Apply and save draft'}).click()
+  await page
+    .getByRole('radiogroup', {name: 'Body'})
+    .getByText('Mine', {exact: true})
+    .click()
+  // Only the title of this section conflicts, the others are merged
+  await page
+    .getByRole('radiogroup', {name: 'Sections › Section 1 › Title'})
+    .getByText('Mine', {exact: true})
+    .click()
+  await apply.click()
   await expect(page.locator('pre')).toHaveText(
-    '{"title":"theirs","body":"yours","sections":"merge"}'
+    '{"title":"theirs","body":"mine","sections/section-1/title":"mine"}'
   )
 })
 
-test('discards my changes or publishes', async ({mount, page}) => {
+test('keeps all changes of one editor at once', async ({mount, page}) => {
+  await mount(<ManyFields />)
+  await page.getByRole('button', {name: "Keep all Sam's"}).click()
+  await expect(
+    page.getByRole('radio', {name: 'Mine'}).first()
+  ).not.toBeChecked()
+  await page.getByRole('button', {name: 'Apply and save draft'}).click()
+  await expect(page.locator('pre')).toContainText('"field10":"theirs"')
+})
+
+test('lists what was merged already', async ({mount, page}) => {
+  await mount(<ListsAndRichText />)
+  await expect(page.getByText('Already merged: 3 changes by Sam')).toBeVisible()
+  const intro = page.getByRole('listitem').filter({hasText: 'Intro'})
+  await expect(intro.getByRole('insertion')).toBeVisible()
+  await expect(
+    page.getByRole('listitem').filter({hasText: 'Section 2'})
+  ).toContainText('Removed')
+})
+
+test('asks before discarding my changes', async ({mount, page}) => {
   await mount(<Publish />)
   await expect(
     page.getByRole('button', {name: 'Apply and publish'})
   ).toBeVisible()
-  await page.getByRole('button', {name: 'Discard my changes'}).click()
+  const discard = page.getByRole('button', {name: 'Discard my changes'})
+  await discard.click()
+  await page.getByRole('button', {name: 'Keep editing'}).click()
+  await discard.click()
+  await page.getByRole('button', {name: 'Discard', exact: true}).click()
   await expect(page.locator('pre')).toHaveText('Discarded')
-})
-
-test('reviews the changes to a list and goes back', async ({mount, page}) => {
-  await mount(<ListsAndRichText />)
-  await page
-    .getByRole('listitem')
-    .filter({hasText: 'Sections'})
-    .getByRole('button', {name: 'Review changes'})
-    .click()
-  await expect(page.getByRole('heading', {name: 'Sections'})).toBeVisible()
-  const yours = page.getByRole('region', {name: 'Yours'})
-  await expect(
-    yours.getByRole('listitem').filter({hasText: 'Opening hours'}).first()
-  ).toContainText('Changed')
-  const theirs = page.getByRole('region', {name: "Sam's"})
-  await expect(
-    theirs.getByRole('listitem').filter({hasText: 'Section 2'})
-  ).toContainText('Removed')
-  await expect(
-    theirs.getByRole('listitem').filter({hasText: 'Section 4'})
-  ).toContainText('Added')
-  const choices = page.getByRole('radiogroup', {name: 'Sections'})
-  await choices.getByText("Sam's").click()
-  await page.getByRole('button', {name: 'All fields'}).click()
-  await expect(choices.getByRole('radio', {name: "Sam's"})).toBeChecked()
-  await page.getByRole('button', {name: 'Apply and save draft'}).click()
-  await expect(page.locator('pre')).toHaveText(
-    '{"title":"yours","body":"yours","sections":"theirs"}'
-  )
 })
 
 test('keeps the header and footer in view with many fields', async ({
@@ -79,7 +77,7 @@ test('keeps the header and footer in view with many fields', async ({
   const apply = page.getByRole('button', {name: 'Apply and save draft'})
   await expect(apply).toBeInViewport()
   await page
-    .getByRole('radiogroup', {name: 'Sections'})
+    .getByRole('radiogroup', {name: 'Field 10', exact: true})
     .scrollIntoViewIfNeeded()
   await expect(apply).toBeInViewport()
   await expect(
@@ -87,16 +85,11 @@ test('keeps the header and footer in view with many fields', async ({
   ).toBeInViewport()
 })
 
-test('renders values through their fields', async ({mount, page}) => {
+test('shows links by where they go', async ({mount, page}) => {
   await mount(<LinksAndImages />)
-  const featured = page.getByRole('radiogroup', {name: 'Featured'})
-  await expect(featured.getByText('Yes', {exact: true})).toBeVisible()
-  await expect(featured.getByText('No', {exact: true})).toBeVisible()
   const link = page.getByRole('radiogroup', {name: 'Link'})
   await expect(link.getByText('About us')).toBeVisible()
   await expect(link.getByText('Spring sale on example.com')).toBeVisible()
-  // A single link or image is yours or theirs, a list of links combines
-  await expect(link.getByRole('radio')).toHaveCount(2)
   // Links with the same title still tell apart
   const website = page.getByRole('radiogroup', {name: 'Website'})
   await expect(
@@ -107,31 +100,16 @@ test('renders values through their fields', async ({mount, page}) => {
   ).toBeVisible()
   const image = page.getByRole('radiogroup', {name: 'Image'})
   await expect(image.getByText('Ferns on a shelf')).toBeVisible()
-  await expect(image.getByText('Empty')).toBeVisible()
-  const related = page.getByRole('radiogroup', {name: 'Related pages'})
-  await expect(related.getByRole('radio')).toHaveCount(3)
-  await expect(related.getByText('Contact')).toBeVisible()
+  await expect(image.getByText('Removed')).toBeVisible()
 })
 
-test('reviews rich text and changes within rows', async ({mount, page}) => {
+test('marks what changed in rich text', async ({mount, page}) => {
   await mount(<EveryField />)
-  const review = (field: string) =>
-    page
-      .getByRole('listitem')
-      .filter({has: page.getByRole('radiogroup', {name: field})})
-      .getByRole('button', {name: 'Review changes'})
-      .click()
-  await review('Article')
-  const yours = page.getByRole('region', {name: 'Yours'})
-  const theirs = page.getByRole('region', {name: "Sam's"})
-  await expect(yours.getByText('Monday', {exact: true})).toHaveCSS(
+  const article = page.getByRole('radiogroup', {name: 'Article'})
+  await expect(article.getByText('Monday', {exact: true}).last()).toHaveCSS(
     'font-weight',
     /[67]00/
   )
-  await expect(yours.getByText('(Shop)')).toBeVisible()
-  await expect(theirs.getByText('Ferns on a shelf')).toBeVisible()
-  await page.getByRole('button', {name: 'All fields'}).click()
-  await review('Questions')
-  await expect(yours.getByText('Longer in december.')).toBeVisible()
-  await expect(theirs.getByText('Moved')).toBeVisible()
+  await expect(article.getByText('(Shop)')).toBeVisible()
+  await expect(article.getByText('Ferns on a shelf')).toBeVisible()
 })

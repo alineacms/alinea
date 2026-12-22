@@ -504,20 +504,16 @@ function stableStringify(value: unknown): string {
 export interface RichTextFieldCompactViewProps<Blocks extends Schema> {
   field: CoreRichTextField<Blocks, RichTextOptions<Blocks>>
   value: TextDoc<Blocks>
-  /** Wraps the text instead of cutting it off after one line */
-  wrap?: 'clamp' | 'full'
 }
 
 export function RichTextFieldCompactView<Blocks extends Schema>({
-  value,
-  wrap
+  value
 }: RichTextFieldCompactViewProps<Blocks>) {
   const text = previewText(value)
   return (
     <span
       className={styles.RichTextFieldCompactView()}
       data-empty={text ? undefined : 'true'}
-      data-wrap={wrap}
     >
       {text || '-'}
     </span>

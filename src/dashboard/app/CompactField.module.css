@@ -151,26 +151,26 @@
 }
 
 .CompactField[data-wrap] {
+  /* Values that were removed are struck through by what is around them */
+  &,
+  .CompactField-items,
+  .CompactField-link,
+  .CompactField-link-label,
+  .CompactField-link-detail,
+  .CompactField-text,
+  .CompactField-json {
+    text-decoration: inherit;
+  }
+
+  .CompactField-items,
+  .CompactField-record {
+    flex-wrap: wrap;
+  }
+
   .CompactField-text,
   .CompactField-json {
     overflow-wrap: anywhere;
     white-space: pre-line;
-  }
-}
-
-.CompactField[data-wrap='clamp'] {
-  .CompactField-text,
-  .CompactField-json {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-  }
-}
-
-.CompactField[data-wrap='full'] {
-  .CompactField-items,
-  .CompactField-record {
-    flex-wrap: wrap;
   }
 
   .CompactField-link-label {

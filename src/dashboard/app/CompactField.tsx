@@ -30,9 +30,8 @@ export interface CompactFieldContext {
   links?: ReadonlyMap<string, CompactFieldLink>
   /** Makes linked entries clickable, called with the id of the entry */
   onOpenEntry?: (id: string) => void
-  /** Wraps text instead of cutting it off after one line: `clamp` shows up to
-   * three lines, `full` the whole value */
-  wrap?: 'clamp' | 'full'
+  /** Shows the whole value instead of cutting it off after one line */
+  wrap?: boolean
 }
 
 export interface CompactFieldProps extends CompactFieldContext {
@@ -99,11 +98,7 @@ export function CompactRecordFields({
   ...context
 }: CompactRecordFieldsProps) {
   return (
-    <span
-      className={styles.CompactField()}
-      data-layout={layout}
-      data-wrap={context.wrap}
-    >
+    <span className={styles.CompactField()} data-layout={layout}>
       {renderRecordValue(fields, value, context, {
         includeEmpty: layout === 'footer'
       })}
@@ -198,11 +193,8 @@ function renderLinks(
 ): ReactNode {
   if (links.length === 0)
     return <span className={styles.CompactField.muted()}>-</span>
-  const visible = context.wrap === 'full' ? links.length : visibleLinks
+  const visible = context.wrap ? links.length : visibleLinks
   const hidden = links.length - visible
-  // Several links share a line, unless they are shown in full
-  const detailed =
-    context.wrap === 'full' || (context.wrap && links.length === 1)
   return (
     <span className={styles.CompactField.items()}>
       {links.slice(0, visible).map((link, index) => {
@@ -211,7 +203,7 @@ function renderLinks(
         const preview = entryId
           ? context.links?.get(entryId)?.preview
           : undefined
-        const detail = detailed && linkDetail(field, link, context)
+        const detail = context.wrap && linkDetail(field, link, context)
         const content = (
           <>
             {preview && (
@@ -272,7 +264,7 @@ function renderArrayValue(
   }
   const text = options.options ? '' : textContent(value)
   if (text) return <span className={styles.CompactField.text()}>{text}</span>
-  const visible = context.wrap === 'full' ? value.length : 4
+  const visible = context.wrap ? value.length : 4
   const hidden = value.length - visible
   return (
     <span className={styles.CompactField.items()}>
@@ -295,7 +287,7 @@ function renderRecordValue(
   options: CompactRecordValueOptions = {}
 ): ReactNode {
   const includeEmpty = options.includeEmpty ?? false
-  const limit = includeEmpty || context.wrap === 'full' ? undefined : 3
+  const limit = includeEmpty || context.wrap ? undefined : 3
   const entries = Object.entries(fields)
     .filter(([key, field]) => {
       const fieldOptions = Field.options(field)

@@ -115,17 +115,6 @@
   white-space: nowrap;
 }
 
-.RichTextFieldCompactView[data-wrap] {
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-
-.RichTextFieldCompactView[data-wrap='clamp'] {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
-
 .RichTextFieldCompactView[data-empty] {
   color: var(--alinea-fg-muted);
 }

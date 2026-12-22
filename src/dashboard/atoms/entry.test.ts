@@ -856,8 +856,8 @@ test('leaves fields both editors changed to the merge dialog', async () => {
   expect(await store.set(locale.saveDraft, node)).toBeFalse()
   expect(await draft()).toBeNull()
   const conflict = store.get(locale.conflict)
-  expect(conflict?.merge.fields).toMatchObject([
-    {key: 'summary', label: 'Summary', simple: true}
+  expect(conflict?.merge.conflicts).toMatchObject([
+    {path: ['summary'], labels: ['Summary']}
   ])
   // In milliseconds, entries keep it in seconds
   expect(conflict?.merge.date).toBeWithin(Date.now() - 60_000, Date.now() + 1)
@@ -879,8 +879,8 @@ test('a sync does not hide that both editors changed a field', async () => {
 
   expect(await store.set(locale.saveDraft, node)).toBeFalse()
   expect(await draft()).toBeNull()
-  expect(store.get(locale.conflict)?.merge.fields).toMatchObject([
-    {base: 'Summary', yours: 'My summary', theirs: 'Their summary'}
+  expect(store.get(locale.conflict)?.merge.conflicts).toMatchObject([
+    {base: 'Summary', mine: 'My summary', theirs: 'Their summary'}
   ])
 })
 
@@ -920,7 +920,7 @@ test('edits typed during a save are part of the merge', async () => {
   expect(await saving).toBeFalse()
   expect(await draft()).toBeNull()
   store.set(node.field('summary'), 'Typed on')
-  expect(await store.set(locale.resolveConflict, {summary: 'yours'})).toBeTrue()
+  expect(await store.set(locale.resolveConflict, {summary: 'mine'})).toBeTrue()
   expect(await draft()).toEqual({title: 'My title', summary: 'Typed on'})
 })
 
@@ -1005,8 +1005,8 @@ test('a translation saved meanwhile is not overwritten by one started', async ()
     await new Promise(resolve => setTimeout(resolve))
 
   expect(await store.set(locale.publishEdits, node)).toBeFalse()
-  expect(store.get(locale.conflict)?.merge.fields).toMatchObject([
-    {key: 'title', yours: 'Mon titre', theirs: 'Titre'}
+  expect(store.get(locale.conflict)?.merge.conflicts).toMatchObject([
+    {path: ['title'], mine: 'Mon titre', theirs: 'Titre'}
   ])
 })
 
@@ -1050,8 +1050,8 @@ test('changes kept over a reload do not hide a conflict', async () => {
   const edited = await store.get(reopened.editNode)
   expect(store.get(edited.value)).toMatchObject({summary: 'My summary'})
   expect(await store.set(reopened.saveDraft, edited)).toBeFalse()
-  expect(store.get(reopened.conflict)?.merge.fields).toMatchObject([
-    {base: 'Summary', yours: 'My summary', theirs: 'Their summary'}
+  expect(store.get(reopened.conflict)?.merge.conflicts).toMatchObject([
+    {base: 'Summary', mine: 'My summary', theirs: 'Their summary'}
   ])
 })
 

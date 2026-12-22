@@ -45,16 +45,17 @@ import {
   localAtom
 } from './core.js'
 import type {ResolvedEditorImage} from './editor.js'
-import {
-  type EntryMerge,
-  entryMerge,
-  linkedIds,
-  type MergeChoice
-} from './entryMerge.js'
+import {type EntryMerge, entryMerge, linkedIds} from './entryMerge.js'
 import {entryRevisionAtom, shaAtom} from './graph.js'
 import {linkedEntryVersions, pickLinkedEntry} from './linked.js'
 import {getPreviewToken, retryPreviewToken} from './preview.js'
-import {equal, ReactiveNode, rebasedEdits, rebaseValue} from './ReactiveNode.js'
+import {
+  equal,
+  type MergeChoice,
+  ReactiveNode,
+  rebasedEdits,
+  rebaseValue
+} from './ReactiveNode.js'
 import {requestUploadsAtom} from './upload.js'
 import {canShareEntriesAtom, policyAtom, userAtom} from './user.js'
 import {atomWithPending, dispense, loader} from './utils.js'
@@ -718,11 +719,10 @@ export class EntryLocaleAtoms {
       const mine = get(node.value) as Record<string, unknown>
       set(this.conflict, undefined)
       this.#bases.set(node, conflict.fileHash)
+      const merged = rebaseValue(loaded, mine, theirs, [], [], choices)
       set(node.rebase, {checkpoint: loaded, saved: theirs})
-      for (const [key, choice] of entries(choices)) {
-        if (choice === 'yours') set(node.field(key), mine[key])
-        if (choice === 'theirs') set(node.field(key), theirs[key])
-      }
+      for (const {path} of conflict.merge.conflicts)
+        set(node.field(path[0]), (merged as Record<string, unknown>)[path[0]])
       return this.#saves(() => this.#save(get, set, node, conflict.status))
     }
   )
@@ -828,7 +828,9 @@ export class EntryLocaleAtoms {
       if (saved) set(this.mergeNotice, notice)
       return saved
     }
-    const keys = Array.from(new Set(changedByBoth.map(path => path[0])))
+    const keys = Object.keys(theirs).filter(
+      key => !equal(loaded[key], theirs[key])
+    )
     const ids = linkedIds(typeConfig, keys, [loaded, mine, theirs])
     set(this.conflict, {
       node,

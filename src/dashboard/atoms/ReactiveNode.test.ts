@@ -1,6 +1,11 @@
 import {expect, test} from 'bun:test'
 import {createStore} from 'jotai'
-import {ReactiveNode, rebasedEdits, rebaseValue} from './ReactiveNode.js'
+import {
+  type MergeChoice,
+  ReactiveNode,
+  rebasedEdits,
+  rebaseValue
+} from './ReactiveNode.js'
 
 interface Article {
   title: string
@@ -398,6 +403,37 @@ test('reports values both changed, mine wins', () => {
     value: mine,
     conflicts: [['title'], ['list', 'a', 'text'], ['tags']]
   })
+})
+
+test('a chosen side is kept at the path of its value', () => {
+  const [a, b] = [textRow('a', 'a0', 'A'), textRow('b', 'a1', 'B')]
+  const base = {title: 'T', list: [a, b]}
+  const mine = {title: 'Mine', list: [{...a, text: 'Mine'}]}
+  const theirs = {
+    title: 'Theirs',
+    list: [
+      {...a, text: 'Theirs'},
+      {...b, text: 'Theirs'}
+    ]
+  }
+  const merge = (choices: Record<string, MergeChoice>) =>
+    rebaseValue(base, mine, theirs, [], [], choices)
+  expect(
+    merge({title: 'theirs', 'list/a/text': 'mine', 'list/b': 'theirs'})
+  ).toEqual({title: 'Theirs', list: [mine.list[0], theirs.list[1]]})
+  expect(
+    merge({title: 'mine', 'list/a/text': 'theirs', 'list/b': 'mine'})
+  ).toEqual({title: 'Mine', list: [theirs.list[0]]})
+})
+
+test('moving a row does not conflict with moving or removing it', () => {
+  const [a, b] = [textRow('a', 'a0', 'A'), textRow('b', 'a1', 'B')]
+  const moved = {...a, _index: 'a2'}
+  expect(rebase([a, b], [b], [b, moved])).toEqual({value: [b], conflicts: []})
+  expect(rebase([a, b], [b, moved], [b])).toEqual({value: [b], conflicts: []})
+  expect(
+    rebase([a, b], [b, moved], [b, {...a, _index: 'a3'}]).conflicts
+  ).toEqual([])
 })
 
 test('a row removed on one side and edited on the other conflicts', () => {

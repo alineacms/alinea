@@ -24,20 +24,27 @@ interface Row {
   _index?: string
 }
 
+/** Which side to keep of a value both changed */
+export type MergeChoice = 'mine' | 'theirs'
+
 /**
  * Three-way merge of the edits from `checkpoint` to `edited` into `saved`.
  * Rows of lists and blocks pair by their `_id`, other arrays merge as a
  * whole. Where both sides changed a value the edit wins, and its path is
- * added to `conflicts`. Values that end up as saved keep their reference.
+ * added to `conflicts`, unless `choices` holds which side to keep of the value
+ * at that path. Values that end up as saved keep their reference.
  */
 export function rebaseValue(
   checkpoint: unknown,
   edited: unknown,
   saved: unknown,
   conflicts: Array<Array<string>> = [],
-  path: Array<string> = []
+  path: Array<string> = [],
+  choices: Record<string, MergeChoice> = {}
 ): unknown {
   if (equal(checkpoint, edited) || equal(edited, saved)) return saved
+  const choice = choices[pathKey(path)]
+  if (choice) return choice === 'theirs' ? saved : edited
   if (isRecord(checkpoint) && isRecord(edited) && isRecord(saved)) {
     const result = {...saved}
     let changed = false
@@ -52,7 +59,8 @@ export function rebaseValue(
         edited[key],
         saved[key],
         conflicts,
-        [...path, key]
+        [...path, key],
+        choices
       )
       if (value === saved[key]) continue
       changed = true
@@ -62,9 +70,16 @@ export function rebaseValue(
     return changed ? result : saved
   }
   if (isRows(checkpoint) && isRows(edited) && isRows(saved))
-    return rebaseRows(checkpoint, edited, saved, conflicts, path)
-  if (!equal(checkpoint, saved)) conflicts.push(path)
+    return rebaseRows(checkpoint, edited, saved, conflicts, path, choices)
+  // Where a row both moved ends up is not worth a question
+  if (!equal(checkpoint, saved) && path.at(-1) !== '_index')
+    conflicts.push(path)
   return edited
+}
+
+/** Identifies the path of a value in the choices of a merge */
+export function pathKey(path: Array<string>): string {
+  return path.join('/')
 }
 
 function rebaseRows(
@@ -72,7 +87,8 @@ function rebaseRows(
   edited: Array<Row>,
   saved: Array<Row>,
   conflicts: Array<Array<string>>,
-  path: Array<string>
+  path: Array<string>,
+  choices: Record<string, MergeChoice>
 ): Array<Row> {
   const byId = (rows: Array<Row>) => new Map(rows.map(row => [row._id, row]))
   const [checkpointRows, editedRows, savedRows] = [
@@ -91,15 +107,14 @@ function rebaseRows(
   const order =
     savedMoved && !editedMoved ? [...saved, ...edited] : [...edited, ...saved]
   const result = Array.from(new Set(ids(order)))
-    .map(id =>
-      rebaseValue(
-        checkpointRows.get(id),
-        editedRows.get(id),
-        savedRows.get(id),
-        conflicts,
-        [...path, id]
-      )
-    )
+    .map(id => {
+      const row = checkpointRows.get(id)
+      const mine = editedRows.get(id)
+      const theirs = savedRows.get(id)
+      // Moving a row does not keep the other side from removing it
+      if (row && !(mine && theirs) && onlyMoved(row, mine ?? theirs)) return
+      return rebaseValue(row, mine, theirs, conflicts, [...path, id], choices)
+    })
     .filter(row => row !== undefined) as Array<Row>
   // Rows both inserted at one place can share a key, which gets repaired
   const ordered = keyed ? withOrderKeys(result.sort(byIndex)) : result
@@ -107,6 +122,10 @@ function rebaseRows(
     ordered.length === saved.length &&
     ordered.every((row, index) => row === saved[index])
   return same ? saved : ordered
+}
+
+function onlyMoved(before: Row, after: Row | undefined) {
+  return equal({...before, _index: ''}, {...after, _index: ''})
 }
 
 function byIndex(a: Row, b: Row) {

@@ -5,6 +5,7 @@ import {
   entryMerge
 } from '#/dashboard/atoms/entryMerge.js'
 import type {Type} from '#/core/Type.js'
+import {rebaseValue} from '#/dashboard/atoms/ReactiveNode.js'
 import {StoryProvider} from '#/dashboard/StoryProvider.js'
 import {Config, Field} from '#/index.js'
 import {useState} from 'react'
@@ -92,14 +93,17 @@ interface Scenario {
   type?: Type
 }
 
-/** A merge where both changed each field mine sets */
-function scenario({loaded, mine, theirs, type = Page}: Scenario): EntryMerge {
+function scenario({loaded, type = Page, ...edits}: Scenario): EntryMerge {
+  const mine = {...loaded, ...edits.mine}
+  const theirs = {...loaded, ...edits.theirs}
+  const conflicts = Array<Array<string>>()
+  rebaseValue(loaded, mine, theirs, conflicts)
   return entryMerge({
     type,
     loaded,
-    mine: {...loaded, ...mine},
-    theirs: {...loaded, ...theirs},
-    conflicts: Object.keys(mine).map(key => [key]),
+    mine,
+    theirs,
+    conflicts,
     locale: null,
     links,
     name: 'Sam',
@@ -111,15 +115,15 @@ const longText =
   'A very long description that goes on and on about the spring sale, the plants and pots on offer, the opening hours of the shop in town, the delivery options and the trees we plant for every order, so it never fits in a card.'
 
 const simpleFields = scenario({
-  loaded: {title: 'Spring', summary: 'Sale', servings: 4, featured: false},
+  loaded: {title: 'Spring sale', summary: 'Sale', servings: 4, featured: false},
   mine: {
     title: 'Spring sale starts Monday',
     summary: '',
-    servings: 4,
+    servings: 8,
     featured: true
   },
   theirs: {
-    title: 'Spring sale',
+    title: 'Our spring sale',
     summary: 'Twenty percent off all plants and pots, this weekend only.',
     servings: 6,
     featured: false
@@ -152,7 +156,7 @@ const listsAndRichText = scenario({
       'Come early, the best ones go first.',
       'Delivery is free for orders over fifty euros.'
     ),
-    sections: [section(1), section(3), section(4)]
+    sections: [section(1, 'When we are open'), section(3), section(4)]
   }
 })
 
@@ -414,7 +418,6 @@ export function SimpleFields() {
   return <MergeStory merge={simpleFields} />
 }
 
-/** Review changes on Body or Sections opens the detail of the field */
 export function ListsAndRichText() {
   return <MergeStory merge={listsAndRichText} />
 }
