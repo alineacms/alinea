@@ -334,13 +334,18 @@ test('exact title matches rank first, then phrases, words and body', async () =>
         h: ['Varia', '13 mm, pump'],
         c: ['Filter', 'Also fits the Pump 13'],
         d: ['Acme Pump 13 S'],
-        e: ['Pump 13']
+        e: ['Pump 13'],
+        i: ['Pump 13 S'],
+        j: ['Notes', 'A multi modal hub'],
+        k: ['Travelling by multimodal transport']
       })
     )
     const search = (search: string) => runtime.find({search, select: Entry.id})
-    const order = ['e', 'd', 'g', 'f', 'b', 'a', 'c', 'h']
+    const order = ['e', 'i', 'd', 'g', 'f', 'b', 'a', 'c', 'h']
     expect(await search('Pump 13')).toEqual(order)
     expect(await search(' pump 13 ')).toEqual(order)
+    // A title that spells the words another way is still a title match
+    expect(await search('multi modal')).toEqual(['k', 'j'])
     await runtime.close()
   } finally {
     await db.close()

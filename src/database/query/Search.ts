@@ -115,22 +115,22 @@ export function searchQuery(
   const relevance = sql<number>`bm25(${search}, 20, 1)`
   const text = [input].flat().join(' ').trim().toLowerCase()
   const phrase = `"${tokens.join(' ')}"*`
-  const all = tokens.map(token => `"${token}"*`).join(' AND ')
   // Uncorrelated, so each runs once per query rather than once per row.
   function matches(terms: string): Sql<boolean> {
     return sql<boolean>`${search}.rowid in (select rowid from ${search}
       where ${search} match ${terms})`
   }
-  // The title equals the search, contains it as a phrase, contains all of its
-  // words, or the body contains it as a phrase; bm25 orders each tier.
-  // SQLite lowers ASCII only and keeps accents, so an exact title with other
-  // capitals or accents falls to the phrase tier, which the index matches.
+  // The title equals the search, starts with it, contains it as a phrase or
+  // matches all of its words, or the body contains it as a phrase; bm25 orders
+  // each tier. SQLite lowers ASCII only and keeps accents, so a title with
+  // other capitals or accents falls to the phrase tier, which the index matches.
   const tier = sql<number>`case
     when lower(trim(${entry.title})) = ${text} then 0
-    when ${matches(`{title}: ${phrase}`)} then 1
-    when ${matches(`{title}: ${all}`)} then 2
-    when ${matches(`{body}: ${phrase}`)} then 3
-    else 4 end`
+    when instr(lower(trim(${entry.title})), ${text}) = 1 then 1
+    when ${matches(`{title}: ${phrase}`)} then 2
+    when ${matches(`{title}: (${terms})`)} then 3
+    when ${matches(`{body}: ${phrase}`)} then 4
+    else 5 end`
   return {
     target: search,
     identity: sql<boolean>`${search}.rowid = ${entry.rowid}`,
