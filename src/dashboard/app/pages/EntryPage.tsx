@@ -467,6 +467,9 @@ function EntryEditorContent({
     editorBody = (
       <>
         <PageContent ref={editorBodyRef} className={styles.EntryEditor.body()}>
+          {banner && (
+            <div className={styles.EntryEditor.viewBanner()}>{banner}</div>
+          )}
           <NodeEditor node={node} type={type.type}>
             <FileEditor
               parentPaths={parentPaths}

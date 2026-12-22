@@ -80,8 +80,17 @@ function rebaseRows(
     edited,
     saved
   ].map(byId)
-  const ids = new Set([...edited, ...saved].map(row => row._id))
-  const result = Array.from(ids)
+  // Rows without an order key follow the side that changed the order
+  const keyed = [...edited, ...saved].every(
+    row => typeof row._index === 'string'
+  )
+  const ids = (rows: Array<Row>) => rows.map(row => row._id)
+  const savedMoved = !keyed && !equal(ids(checkpoint), ids(saved))
+  const editedMoved = !equal(ids(checkpoint), ids(edited))
+  if (savedMoved && editedMoved) conflicts.push(path)
+  const order =
+    savedMoved && !editedMoved ? [...saved, ...edited] : [...edited, ...saved]
+  const result = Array.from(new Set(ids(order)))
     .map(id =>
       rebaseValue(
         checkpointRows.get(id),
@@ -92,11 +101,8 @@ function rebaseRows(
       )
     )
     .filter(row => row !== undefined) as Array<Row>
-  // Rows of a list carry their order, other rows keep the edited order. Rows
-  // both inserted at one place can share a key, which gets repaired.
-  const ordered = result.every(row => typeof row._index === 'string')
-    ? withOrderKeys(result.sort(byIndex))
-    : result
+  // Rows both inserted at one place can share a key, which gets repaired
+  const ordered = keyed ? withOrderKeys(result.sort(byIndex)) : result
   const same =
     ordered.length === saved.length &&
     ordered.every((row, index) => row === saved[index])

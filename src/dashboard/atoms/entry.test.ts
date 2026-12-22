@@ -14,6 +14,7 @@ import {
 import {expect, spyOn, test} from 'bun:test'
 import {atom} from 'jotai'
 import {type Activity, ActivityEvent} from '../boot/ActivityEvent.js'
+import {PendingMutationError} from '../boot/PendingMutationError.js'
 import {activityAtom} from './activity.js'
 import {clientAtom, configAtom, eventsAtom} from './core.js'
 import {EntryAtoms, entryAtoms, entryTranslations} from './entry.js'
@@ -906,6 +907,105 @@ test('edits stay unsaved until the change that saves them is committed', async (
   events.emit(new ActivityEvent([{...activity, status: 'succeeded'}]))
   await store.set(locale.refreshEditing)
   expect(store.get(node.isDirty)).toBeFalse()
+})
+
+test('edits typed during a save are part of the merge', async () => {
+  const {store, locale, node, draft} = await createConflictFixture()
+  store.set(node.field('title'), 'My title')
+  const saving = store.set(locale.saveDraft, node)
+  store.set(node.field('summary'), 'Typed')
+
+  expect(await saving).toBeFalse()
+  expect(await draft()).toBeNull()
+  store.set(node.field('summary'), 'Typed on')
+  expect(await store.set(locale.resolveConflict, {summary: 'yours'})).toBeTrue()
+  expect(await draft()).toEqual({title: 'My title', summary: 'Typed on'})
+})
+
+test('a save retried later is not a conflict with the edits since', async () => {
+  const fixture = await createConflictFixture()
+  const {db, store, locale, node, reload, Article} = fixture
+  await reload()
+  store.set(node.field('title'), 'A')
+  const mutate = spyOn(db, 'mutate').mockRejectedValue(
+    new PendingMutationError('Offline')
+  )
+  expect(await store.set(locale.saveDraft, node)).toBeFalse()
+  mutate.mockRestore()
+  store.set(node.field('title'), 'AB')
+  await db.update({type: Article, id: fixture.id, set: {title: 'A'}})
+  await reload()
+
+  expect(store.get(node.value)).toMatchObject({title: 'AB'})
+  expect(await store.set(locale.saveDraft, node)).toBeTrue()
+  expect(store.get(locale.mergeNotice)).toBeUndefined()
+})
+
+test('a draft changed meanwhile is not published unseen', async () => {
+  const fixture = await createConflictFixture()
+  const {db, store, locale, node, reload, Article} = fixture
+  await reload()
+  store.set(node.field('title'), 'My draft')
+  await store.set(locale.saveDraft, node)
+  await reload()
+  await db.update({
+    type: Article,
+    id: fixture.id,
+    status: 'draft',
+    set: {summary: 'Unfinished'}
+  })
+
+  const drafts = () => db.count({id: fixture.id, status: 'draft'})
+  await store.set(locale.publishDraft)
+  expect(await drafts()).toBe(1)
+  expect(store.get(locale.mergeNotice)).toContain('before you publish')
+  await reload()
+  await store.set(locale.publishDraft)
+  expect(await drafts()).toBe(0)
+})
+
+test('a translation saved meanwhile is not overwritten by one started', async () => {
+  const Page = Config.document('Page', {fields: {body: Field.text('Body')}})
+  const config = Config.create({
+    schema: {Page},
+    workspaces: {
+      main: Config.workspace('Main', {
+        source: 'content',
+        roots: {
+          pages: Config.root('Pages', {
+            contains: ['Page'],
+            i18n: {locales: ['en', 'fr']}
+          })
+        }
+      })
+    }
+  })
+  const db = new LocalDB(config)
+  await db.sync()
+  const page = {id: 'page', root: 'pages', type: Page}
+  await db.create({
+    ...page,
+    locale: 'en',
+    set: {title: 'English', body: 'Body'}
+  })
+  const store = createDashboardStore(config, db)
+  const events = new TestEvents()
+  store.set(eventsAtom, events)
+  await store.get(userPolicyReadyAtom)
+  const entry = await store.get(entryAtoms('page'))
+  store.sub(entry.data, () => {})
+  const locale = entry.locales('fr')
+  const node = await store.get(locale.selectedNode)
+  store.set(node.field('title'), 'Mon titre')
+  await db.create({...page, locale: 'fr', set: {title: 'Titre', body: 'Corps'}})
+  events.emit(new IndexEvent({op: 'index', sha: 'fr', ids: ['page']}))
+  while (store.get(locale.untranslated))
+    await new Promise(resolve => setTimeout(resolve))
+
+  expect(await store.set(locale.publishEdits, node)).toBeFalse()
+  expect(store.get(locale.conflict)?.merge.fields).toMatchObject([
+    {key: 'title', yours: 'Mon titre', theirs: 'Titre'}
+  ])
 })
 
 test('publishing stops at a draft saved meanwhile', async () => {

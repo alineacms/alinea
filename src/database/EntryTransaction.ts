@@ -291,6 +291,11 @@ export class EntryTransaction implements AsyncDisposable {
     )
     if (existingMain) {
       parentId = existingMain.parentId
+      if (base) {
+        // The entry can have moved since the edit started
+        workspace = existingMain.workspace
+        root = existingMain.root
+      }
       workspace ??= existingMain.workspace
       root ??= existingMain.root
       assert(

@@ -68,6 +68,7 @@ export function EntryMergeModal({
     >
       {merge && (
         <EntryMergeDialog
+          key={merge.date}
           merge={merge}
           publish={publish}
           onApply={onApply}
@@ -227,7 +228,12 @@ function EntryMergeChoices({
         {theirLabel}
       </RadioGroupItem>
       {!field.simple && (
-        <RadioGroupItem value="merge">Combine both</RadioGroupItem>
+        <RadioGroupItem
+          value="merge"
+          description="Yours is kept where you changed the same part"
+        >
+          Combine both
+        </RadioGroupItem>
       )}
     </RadioGroup>
   )

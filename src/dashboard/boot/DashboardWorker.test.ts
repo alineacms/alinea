@@ -1000,6 +1000,40 @@ test('keeps a save the remote did not take to retry', async () => {
   expect(title).toBe(recipe.title)
 })
 
+test('an edit saved again while offline stays with the editor', async () => {
+  let offline = false
+  const fail = () => Promise.reject(new Error('Offline'))
+  const {db: remoteDB, worker, recipe} = await createSyncedFixture()
+  const online = createTestConnection(remoteDB)
+  await worker.load('offline', cms.config, {
+    ...online,
+    mutate: mutations => (offline ? fail() : online.mutate(mutations)),
+    getTreeIfDifferent: sha =>
+      offline ? fail() : online.getTreeIfDifferent(sha)
+  })
+  await worker.sync()
+  const db = await worker.db
+  const base = await db.get({id: recipe._id, select: Entry.fileHash})
+  const save = () =>
+    worker.queue(createId(), [
+      {
+        op: 'update',
+        id: recipe._id,
+        locale: null,
+        status: 'published',
+        base,
+        set: {title: 'Local title'}
+      }
+    ])
+  offline = true
+  await expect(save()).rejects.toMatchObject({name: 'PendingMutationError'})
+  await expect(save()).rejects.toMatchObject({name: 'PendingMutationError'})
+  offline = false
+  await save()
+  const title = await remoteDB.get({id: recipe._id, select: Entry.title})
+  expect(title).toBe('Local title')
+})
+
 async function createSyncedFixture(client?: Partial<LocalConnection>) {
   const fixture = new FSSource('test/fixtures/demo')
   const remoteSource = new MemorySource()

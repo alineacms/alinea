@@ -238,7 +238,12 @@ export class DashboardWorker extends EventTarget {
   async queue(id: string, mutations: Array<Mutation>): Promise<string> {
     // Refused before it changes anything here: the editor keeps the changes
     if (this.#outdated) throw new OutdatedDashboardError()
-    if (this.#blocked) await this.discardActivity()
+    // Saves over a base version wait for the remote, see below
+    const base = mutations.some(mutation => 'base' in mutation && mutation.base)
+    if (this.#blocked)
+      await this.discardActivity().catch(error => {
+        throw base ? new PendingMutationError(errorMessage(error)) : error
+      })
     const {sha, flush, activity} = await this.#local(async () => {
       const db = await this.db
       if (this.#blocked) {
@@ -282,7 +287,6 @@ export class DashboardWorker extends EventTarget {
     // An edit saved over its base version waits for the remote, which may
     // have a version this store did not sync yet. One the remote did not take
     // is not saved yet: the editor keeps it, the activity retries it.
-    const base = mutations.some(mutation => 'base' in mutation && mutation.base)
     if (base && !(await flush))
       throw new PendingMutationError(activity.error ?? 'Changes not saved')
     return sha
@@ -310,7 +314,7 @@ export class DashboardWorker extends EventTarget {
           try {
             item.sha = (await db.mutate(item.mutations)).sha
           } catch (error) {
-            // Its editor still has the edits to merge, retrying can not
+            // Retrying can not merge it, the editor does if it is still open
             if (error instanceof EntryConflictError) {
               this.#cancelMutation(item, error)
               continue

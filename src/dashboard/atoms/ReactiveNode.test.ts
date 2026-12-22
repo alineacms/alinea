@@ -429,6 +429,19 @@ test('rows both inserted at one place get distinct order keys', () => {
   expect(new Set(value.list.map(row => row._index)).size).toBe(3)
 })
 
+test('rows without an order key follow the side that moved them', () => {
+  const [a, b, c] = ['a', 'b', 'c'].map(_id => ({_id, text: _id}))
+  const myA = {...a, text: 'My A'}
+  expect(rebase([a, b], [myA, b], [c, b, a])).toEqual({
+    value: [c, b, myA],
+    conflicts: []
+  })
+  expect(rebase([a, b], [b, a], [c, a, b])).toEqual({
+    value: [b, a, c],
+    conflicts: [[]]
+  })
+})
+
 test('starts from edits that are not saved yet', () => {
   const store = createStore()
   const saved = {title: 'Saved', tags: ['a']}
