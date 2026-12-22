@@ -8,6 +8,11 @@ import {
   forwardedMutationHeader
 } from '#/core/Connection.js'
 import {afterEach, beforeEach, expect, spyOn, test} from 'bun:test'
+import {
+  editorCookieName,
+  isEditorSession,
+  signEditorSession
+} from './editorSession.js'
 
 const apiKey = 'preview-secret'
 
@@ -277,8 +282,30 @@ test('rejects an invalid preview token without a draft session', async () => {
   expect(nextMocks.enableCalls).toBe(0)
 })
 
-test('accepts an expired preview token with an existing draft session', async () => {
+test('starts an editor session with a valid preview token', async () => {
+  const response = await previewRequest(await validToken(), '/articles/one')
+
+  expect(response.status).toBe(302)
+  const [session] = nextMocks.cookies
+  expect(session.name).toBe(editorCookieName)
+  expect(await isEditorSession(session.value, apiKey)).toBe(true)
+})
+
+test('rejects an invalid preview token in draft mode of a share link', async () => {
   nextMocks.draftMode = true
+  nextMocks.cookies = [{name: '@a/s', value: 'link'}]
+  const response = await previewRequest('invalid')
+
+  expect(response.status).toBe(500)
+  expect(nextMocks.enableCalls).toBe(0)
+  expect(nextMocks.cookies).toEqual([{name: '@a/s', value: 'link'}])
+})
+
+test('accepts an expired preview token with an existing editor session', async () => {
+  nextMocks.draftMode = true
+  nextMocks.cookies = [
+    {name: editorCookieName, value: await signEditorSession(apiKey)}
+  ]
   const response = await previewRequest(await expiredToken(), '/articles/one')
 
   expect(response.status).toBe(302)
@@ -322,3 +349,55 @@ function expiredToken(): Promise<string> {
   const now = Math.floor(Date.now() / 1000)
   return sign({purpose: 'preview', iat: now - 60, exp: now - 1}, apiKey)
 }
+
+test('opens a share link in draft mode and remembers it in a cookie', async () => {
+  const asked: Array<string | null> = []
+  const server = Bun.serve({
+    port: 0,
+    fetch(request) {
+      const url = new URL(request.url)
+      asked.push(url.searchParams.get('id'))
+      if (url.searchParams.get('id') !== 'link') return Response.json(null)
+      return Response.json({
+        share: {id: 'link', entryId: 'about', locale: null, createdAt: 0},
+        entry: {id: 'about', url: '/about'}
+      })
+    }
+  })
+  nextMocks.handlerUrl = new URL(`http://localhost:${server.port}/api/cms`)
+  try {
+    // An editor opening the link sees what its visitors see
+    nextMocks.cookies = [{name: editorCookieName, value: 'session'}]
+    const opened = await handle(
+      new Request('https://example.com/api/cms?share=link')
+    )
+    expect(opened.status).toBe(302)
+    expect(opened.headers.get('location')).toBe('https://example.com/about')
+    expect(opened.headers.get('x-robots-tag')).toBe('noindex')
+    expect(opened.headers.get('cache-control')).toBe('no-store')
+    expect(nextMocks.enableCalls).toBe(1)
+    expect(nextMocks.cookies).toEqual([{name: '@a/s', value: 'link'}])
+
+    // A removed link opens nothing and is forgotten
+    const removed = await handle(
+      new Request('https://example.com/api/cms?share=gone')
+    )
+    expect(removed.status).toBe(404)
+    expect(removed.headers.get('cache-control')).toBe('no-store')
+    expect(nextMocks.enableCalls).toBe(1)
+    expect(nextMocks.cookies).toEqual([])
+    expect(asked).toEqual(['link', 'gone'])
+  } finally {
+    server.stop(true)
+  }
+})
+
+test('previewing from the dashboard forgets an opened share link', async () => {
+  nextMocks.draftMode = true
+  nextMocks.cookies = [{name: '@a/s', value: 'link'}]
+  const response = await previewRequest(await validToken(), '/articles/one')
+  expect(response.status).toBe(302)
+  expect(nextMocks.cookies.map(cookie => cookie.name)).toEqual([
+    editorCookieName
+  ])
+})

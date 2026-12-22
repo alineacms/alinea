@@ -22,6 +22,7 @@ import {GitHistory} from './GitHistory.js'
 import {LiveReload} from './LiveReload.js'
 import {LocalAuth} from './LocalAuth.js'
 import {MemoryDrafts} from './MemoryDrafts.js'
+import {MemoryShares} from './MemoryShares.js'
 import type {ServeContext} from './ServeContext.js'
 
 const __dirname = dirname(import.meta.url)
@@ -91,6 +92,7 @@ export async function createDevServer(
   }
 
   const drafts = new MemoryDrafts()
+  const shares = new MemoryShares()
   const user = gitUser(rootDir).then(user =>
     options.roles ? {...user, roles: options.roles} : user
   )
@@ -183,7 +185,7 @@ export async function createDevServer(
           if (process.env.ALINEA_CLOUD_URL)
             return new CloudRemote(context, cms.config)
           const auth = new LocalAuth(context, user)
-          return composeBackend(auth, db, drafts, history)
+          return composeBackend(auth, db, drafts, shares, history)
         }
       }
 

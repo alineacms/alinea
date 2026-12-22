@@ -1,0 +1,378 @@
+{
+  "_id": "3NVNm05gg3QiEGPv3Wl2zd03b6x",
+  "_type": "Doc",
+  "_index": "a1V",
+  "title": "Scheduled publishing",
+  "navigationTitle": "",
+  "body": [
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "Editors can choose when a draft is published, or when a published entry is unpublished. In the entry header, open the menu and choose Publish later… or Unpublish later…, then pick a date and time. The entry shows when it will change, and who scheduled it, until it happens. It can be changed or cancelled until then."
+        }
+      ]
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "The time is saved in the file of the version it applies to, as `_publishAt` in a draft and `_unpublishAt` in a published version. Setting it is a commit like any other edit."
+        }
+      ]
+    },
+    {
+      "_type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "_type": "text",
+          "text": "Turn it on"
+        }
+      ],
+      "_anchor": "turn-it-on"
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "Scheduled publishing is off until you turn it on in your config, together with drafts. Only then can editors set a time, and does the handler carry out schedules."
+        }
+      ]
+    },
+    {
+      "_type": "CodeBlock",
+      "_id": "3NVQfVd6nt2uGQMqoqlk9pUTylX",
+      "code": "export const cms = createCMS({\n  // ...\n  enableDrafts: true,\n  enableScheduling: true\n})",
+      "fileName": "cms.tsx",
+      "language": "tsx",
+      "compact": false
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "Then set up the scheduled task below, or nothing is published on time."
+        }
+      ]
+    },
+    {
+      "_type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "_type": "text",
+          "text": "Run the scheduled task"
+        }
+      ],
+      "_anchor": "run-the-scheduled-task"
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "Nothing happens at the scheduled time by itself: something has to call your handler route with the `schedule` action. It publishes and unpublishes everything that is due. Call it every minute, or as often as your host allows: an entry changes the first time the task runs after its time."
+        }
+      ]
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "The call needs your API key, the same `ALINEA_API_KEY` your deployment already uses, as a bearer token. A GET or POST request will do:"
+        }
+      ]
+    },
+    {
+      "_type": "CodeBlock",
+      "_id": "3NVQfROECw0oyu4QRWTx3mhCfQ2",
+      "code": "curl -H \"Authorization: Bearer $ALINEA_API_KEY\" \"https://example.com/api/cms?action=schedule\"",
+      "fileName": "",
+      "language": "shellscript",
+      "compact": false
+    },
+    {
+      "_type": "heading",
+      "level": 3,
+      "content": [
+        {
+          "_type": "text",
+          "text": "Vercel"
+        }
+      ],
+      "_anchor": "vercel"
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "Add a cron job to `vercel.json`. Vercel calls it with the value of the `CRON_SECRET` environment variable as a bearer token, so set `CRON_SECRET` to the value of `ALINEA_API_KEY`."
+        }
+      ]
+    },
+    {
+      "_type": "CodeBlock",
+      "_id": "3NVQfUbkPhiFxyfpIbUUgn83m4u",
+      "code": "{\n  \"crons\": [\n    {\n      \"path\": \"/api/cms?action=schedule\",\n      \"schedule\": \"* * * * *\"\n    }\n  ]\n}",
+      "fileName": "vercel.json",
+      "language": "json",
+      "compact": false
+    },
+    {
+      "_type": "NoticeBlock",
+      "_id": "3NVQfRqg52P055PVAFl1V6F3wZC",
+      "level": "info",
+      "body": [
+        {
+          "_type": "paragraph",
+          "textAlign": "left",
+          "content": [
+            {
+              "_type": "text",
+              "text": "How often Vercel runs cron jobs depends on your plan: on the Hobby plan it runs them once a day at most. Use another scheduler below when you need them to run more often."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_type": "heading",
+      "level": 3,
+      "content": [
+        {
+          "_type": "text",
+          "text": "GitHub Actions"
+        }
+      ],
+      "_anchor": "github-actions"
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "A scheduled workflow can call the route as well. Add the API key to the secrets of the repository. GitHub runs scheduled workflows every five minutes at most, and may start them later than planned when it is busy."
+        }
+      ]
+    },
+    {
+      "_type": "CodeBlock",
+      "_id": "3NVQfVj6oJdlcHAXitnOq7rtd3C",
+      "code": "name: Alinea schedule\non:\n  schedule:\n    - cron: '*/5 * * * *'\njobs:\n  schedule:\n    runs-on: ubuntu-latest\n    steps:\n      - run: >\n          curl --fail -H \"Authorization: Bearer ${{ secrets.ALINEA_API_KEY }}\"\n          \"https://example.com/api/cms?action=schedule\"",
+      "fileName": ".github/workflows/alinea-schedule.yml",
+      "language": "yaml",
+      "compact": false
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "Any other scheduler works the same way: a cron job on a server, Cloudflare cron triggers or an uptime monitor that calls the url."
+        }
+      ]
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "With Alinea Cloud or a database configured in your backend, each run is logged. When an editor schedules something while the task has not run for fifteen minutes, or failed the last time, the dashboard warns them."
+        }
+      ]
+    },
+    {
+      "_type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "_type": "text",
+          "text": "What happens when it runs"
+        }
+      ],
+      "_anchor": "what-happens-when-it-runs"
+    },
+    {
+      "_type": "bulletList",
+      "content": [
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "Each publish and unpublish is committed like an editor would, and credited to the person who scheduled it. The history of the entry lists it as scheduled."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "Your `afterCommit` hook runs for these commits too, so pages are revalidated as with any other publish."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "The response lists what was done and what failed. When something fails it answers with status 500, so the scheduler or a monitor can notice. A failed change is tried again on the next run, and the entry shows editors why it failed."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "_type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "_type": "text",
+          "text": "Rules"
+        }
+      ],
+      "_anchor": "rules"
+    },
+    {
+      "_type": "bulletList",
+      "content": [
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "A schedule must be in the future."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "Publishing must be scheduled before unpublishing."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "Saving the draft again keeps its scheduled publish. Publishing it by hand removes the schedule."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "Unpublishing or archiving an entry removes its scheduled unpublish. A scheduled unpublish keeps a draft the entry has, without its scheduled publish."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "Each language of an entry has its own schedule."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "_type": "listItem",
+          "content": [
+            {
+              "_type": "paragraph",
+              "textAlign": "left",
+              "content": [
+                {
+                  "_type": "text",
+                  "text": "Only users who can publish an entry can schedule it. Their permissions are checked when they set the schedule, not again when it runs."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "title": "",
+    "description": "",
+    "openGraph": {
+      "title": "",
+      "image": {},
+      "description": ""
+    }
+  }
+}

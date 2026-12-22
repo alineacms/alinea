@@ -18,7 +18,22 @@ export const nextMocks = {
 
 function headers() {
   return {
-    cookies: async () => ({getAll: () => nextMocks.cookies}),
+    cookies: async () => ({
+      getAll: () => nextMocks.cookies,
+      get: (name: string) =>
+        nextMocks.cookies.find(cookie => cookie.name === name),
+      set(name: string, value: string) {
+        nextMocks.cookies = [
+          ...nextMocks.cookies.filter(cookie => cookie.name !== name),
+          {name, value}
+        ]
+      },
+      delete(name: string) {
+        nextMocks.cookies = nextMocks.cookies.filter(
+          cookie => cookie.name !== name
+        )
+      }
+    }),
     draftMode: async () => ({
       get isEnabled() {
         return nextMocks.draftMode

@@ -1,12 +1,15 @@
 import type {
   DraftsApi,
   RequestContext,
+  ScheduleLogApi,
   UploadResponse,
   UploadsApi,
   UserApi
 } from '#/core/Connection.js'
+import type {ScheduleRun} from '#/core/EntrySchedule.js'
 import {type Draft, type DraftKey} from '#/core/Draft.js'
 import {createId} from '#/core/Id.js'
+import type {EntryShare, ShareStore} from '#/core/Share.js'
 import type {User, UserInput} from '#/core/User.js'
 import {assert} from '#/core/util/Assert.js'
 import {basename, extname} from '#/core/util/Paths.js'
@@ -16,6 +19,7 @@ import PLazy from 'p-lazy'
 import {
   and,
   Builder,
+  desc,
   Column,
   ColumnType,
   type Database,
@@ -58,7 +62,33 @@ const BlobTable = table('alinea_blob', {
   usedAt: column.integer().notNull()
 })
 
-const tables = [UploadTable, UserTable, UserRoleTable, BlobTable]
+/** The runs of the scheduled task, see EntrySchedule */
+const ScheduleRunTable = table('alinea_schedule_run', {
+  id: column.id(),
+  /** When it ran, in seconds */
+  ranAt: column.integer().notNull(),
+  /** The run as json */
+  run: column.text().notNull()
+})
+
+/** Links to the latest draft of an entry, see `EntryShare` */
+const ShareTable = table('alinea_share', {
+  id: column.varchar(undefined, {length: 32}).primaryKey(),
+  entryId: column.varchar(undefined, {length: 27}).notNull(),
+  /** The locale, or an empty string for an entry without one */
+  locale: column.varchar(undefined, {length: 64}).notNull(),
+  createdAt: column.integer().notNull(),
+  createdBy: column.text()
+})
+
+const tables = [
+  UploadTable,
+  UserTable,
+  UserRoleTable,
+  BlobTable,
+  ScheduleRunTable,
+  ShareTable
+]
 
 /** Parameters bound per statement: D1 allows 100, the fewest of all drivers. */
 const maxParams = 100
@@ -67,6 +97,8 @@ const blobsPerStatement = 50
 /** Rows per insert, each binding its sha, content and usedAt. */
 const blobsPerInsert = Math.floor(maxParams / 3)
 const day = 24 * 60 * 60
+/** Runs of the scheduled task are kept this long. */
+const scheduleRunRetention = 7 * day
 /** Blobs no instance read or stored for this long are removed. */
 const blobRetention = 30 * day
 /** The last removal of unused blobs, per database, in seconds. */
@@ -83,7 +115,15 @@ const selectUser = {
   )
 }
 
-export class DatabaseApi implements DraftsApi, UploadsApi, UserApi, BlobStore {
+export class DatabaseApi
+  implements
+    DraftsApi,
+    UploadsApi,
+    UserApi,
+    BlobStore,
+    ScheduleLogApi,
+    ShareStore
+{
   #context: RequestContext
   #db: Promise<Database>
 
@@ -98,6 +138,67 @@ export class DatabaseApi implements DraftsApi, UploadsApi, UserApi, BlobStore {
 
   async storeDraft(draft: Draft): Promise<void> {
     throw new Error('Not longer supported')
+  }
+
+  async getShare(
+    entryId: string,
+    locale: string | null
+  ): Promise<EntryShare | undefined> {
+    const db = await this.#db
+    const row = await db
+      .select()
+      .from(ShareTable)
+      .where(
+        and(
+          eq(ShareTable.entryId, entryId),
+          eq(ShareTable.locale, locale ?? '')
+        )
+      )
+      .get()
+    return row ? shareFromRow(row) : undefined
+  }
+
+  async findShare(id: string): Promise<EntryShare | undefined> {
+    const db = await this.#db
+    const row = await db
+      .select()
+      .from(ShareTable)
+      .where(eq(ShareTable.id, id))
+      .get()
+    return row ? shareFromRow(row) : undefined
+  }
+
+  async storeShare(share: EntryShare): Promise<void> {
+    const db = await this.#db
+    await db.transaction(async tx => {
+      await tx
+        .delete(ShareTable)
+        .where(
+          and(
+            eq(ShareTable.entryId, share.entryId),
+            eq(ShareTable.locale, share.locale ?? '')
+          )
+        )
+      await tx.insert(ShareTable).values({
+        id: share.id,
+        entryId: share.entryId,
+        locale: share.locale ?? '',
+        createdAt: Math.floor(share.createdAt / 1000),
+        createdBy: share.createdBy ?? null
+      })
+    })
+  }
+
+  async removeShare(entryId: string, locale: string | null): Promise<void> {
+    const db = await this.#db
+    await db
+      .delete(ShareTable)
+      .where(
+        and(
+          eq(ShareTable.entryId, entryId),
+          eq(ShareTable.locale, locale ?? '')
+        )
+      )
   }
 
   async prepareUpload(file: string): Promise<UploadResponse> {
@@ -190,6 +291,25 @@ export class DatabaseApi implements DraftsApi, UploadsApi, UserApi, BlobStore {
         .catch(() => insertMissingBlobs(db, rows))
     }
     await removeUnusedBlobs(db, now)
+  }
+
+  async logScheduleRun(run: ScheduleRun): Promise<void> {
+    const db = await this.#db
+    const ranAt = Math.floor(Date.parse(run.ranAt) / 1000)
+    await db.insert(ScheduleRunTable).values({ranAt, run: JSON.stringify(run)})
+    await db
+      .delete(ScheduleRunTable)
+      .where(lt(ScheduleRunTable.ranAt, ranAt - scheduleRunRetention))
+  }
+
+  async lastScheduleRun(): Promise<ScheduleRun | undefined> {
+    const db = await this.#db
+    const row = await db
+      .select(ScheduleRunTable.run)
+      .from(ScheduleRunTable)
+      .orderBy(desc(ScheduleRunTable.ranAt), desc(ScheduleRunTable.id))
+      .get()
+    return row ? (JSON.parse(row) as ScheduleRun) : undefined
   }
 
   async enrichUser(user: User): Promise<User> {
@@ -291,6 +411,25 @@ export class DatabaseApi implements DraftsApi, UploadsApi, UserApi, BlobStore {
         return {userId, role}
       })
     )
+  }
+}
+
+interface ShareRow {
+  id: string
+  entryId: string
+  locale: string
+  createdAt: number
+  createdBy: string | null
+}
+
+function shareFromRow(row: ShareRow): EntryShare {
+  return {
+    id: row.id,
+    entryId: row.entryId,
+    locale: row.locale || null,
+    // Stored in seconds: a 32 bit integer column holds those until 2038
+    createdAt: row.createdAt * 1000,
+    createdBy: row.createdBy ?? undefined
   }
 }
 

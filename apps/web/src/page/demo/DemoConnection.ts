@@ -13,6 +13,7 @@ import type {Mutation} from 'alinea/core/db/Mutation'
 import {type Draft, type DraftKey, formatDraftKey} from 'alinea/core/Draft'
 import type {EntryRecord} from 'alinea/core/EntryRecord'
 import type {AnyQueryResult, GraphQuery} from 'alinea/core/Graph'
+import type {EntryShare} from 'alinea/core/Share'
 import {createId} from 'alinea/core/Id'
 import type {Change} from 'alinea/core/source/Change'
 import {hashBlob} from 'alinea/core/source/GitUtils'
@@ -314,6 +315,18 @@ export class DemoConnection implements LocalConnection {
       : 'data:,'
     return {entryId, location, previewUrl: '', url, method: 'POST'}
   }
+
+  // Shares: the demo has no site for a share link to open
+
+  async getShare(): Promise<EntryShare | undefined> {
+    return undefined
+  }
+
+  async createShare(): Promise<EntryShare> {
+    throw new Error('Sharing is not available in the demo')
+  }
+
+  async removeShare(): Promise<void> {}
 
   // Users
 

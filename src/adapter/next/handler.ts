@@ -30,10 +30,18 @@ import type {DashboardEntry} from '#/core/DashboardEntry.js'
 import type {LocalStore} from '#/core/db/LocalStore.js'
 import type {Mutation} from '#/core/db/Mutation.js'
 import type {User} from '#/core/User.js'
+import {outcome} from '#/core/Outcome.js'
 import {trace} from '#/core/Trace.js'
 import PLazy from 'p-lazy'
-import {NextCMS} from './cms.js'
+import {shareCookieName} from '#/core/Share.js'
+import {createClient, NextCMS} from './cms.js'
 import {requestContext} from './context.js'
+import {
+  editorCookieName,
+  editorCookieOptions,
+  isEditorSession,
+  signEditorSession
+} from './editorSession.js'
 import {revalidateContentSha} from './syncCheck.js'
 
 type Handler = (request: Request) => Promise<Response>
@@ -223,24 +231,32 @@ export function createHandlerWithDatabase(
         })
       const {searchParams} = url
       const previews = new JWTPreviews(context.apiKey)
+      const shareId = searchParams.get('share')
+      if (shareId) return await openShare(shareId, request, context)
       const previewToken = searchParams.get('preview')
       if (previewToken) {
-        const {draftMode} = await import('next/headers')
-        const dm = await draftMode()
-        // The token bootstraps draft mode. Once its cookie is present, the
-        // browser session no longer depends on the short-lived token.
-        if (!dm.isEnabled) await previews.verify(previewToken)
-        const source = new URL(request.url)
-        // Next.js incorrectly reports 0.0.0.0 as the hostname if the server is
-        // listening on all interfaces
-        if (source.hostname === '0.0.0.0') source.hostname = 'localhost'
+        const origin = requestOrigin(request)
         const returnTo = searchParams.get('returnTo') ?? '/'
         if (!returnTo.startsWith('/') || returnTo.startsWith('//'))
           throw new Error('Invalid preview return URL')
-        const location = new URL(returnTo, source.origin)
-        if (location.origin !== source.origin)
+        const location = new URL(returnTo, origin)
+        if (location.origin !== origin)
           throw new Error('Invalid preview return origin')
-        dm.enable()
+        const {cookies, draftMode} = await import('next/headers')
+        const cookieStore = await cookies()
+        // The token starts an editor session. Once its cookie is present, a
+        // reload of the preview no longer depends on the short-lived token.
+        const [, invalid] = await outcome(previews.verify(previewToken))
+        if (invalid) {
+          const session = cookieStore.get(editorCookieName)?.value
+          if (!(await isEditorSession(session, context.apiKey))) throw invalid
+        } else {
+          const session = await signEditorSession(context.apiKey)
+          cookieStore.set(editorCookieName, session, editorCookieOptions)
+        }
+        // Previewing from the dashboard shows all drafts again
+        cookieStore.delete(shareCookieName)
+        ;(await draftMode()).enable()
         return new Response('Redirecting...', {
           status: 302,
           headers: {location: String(location)}
@@ -253,7 +269,58 @@ export function createHandlerWithDatabase(
       return new Response('Internal server error', {status: 500})
     }
   }
+  /**
+   * A share link turns on draft mode for the visitor and remembers the link
+   * in a cookie, then opens the shared entry. Renders look the link up again,
+   * see `NextCMS`, so it stops working once it is removed.
+   */
+  async function openShare(
+    shareId: string,
+    request: Request,
+    context: RequestContext
+  ): Promise<Response> {
+    const shared = await createClient(config, context)
+      .sharedEntry(shareId)
+      .catch(() => undefined)
+    const {cookies, draftMode} = await import('next/headers')
+    const cookieStore = await cookies()
+    if (!shared) {
+      // A stale link is no longer sent with the next renders
+      cookieStore.delete(shareCookieName)
+      return new Response('This link no longer works', {
+        status: 404,
+        headers: {'cache-control': 'no-store', 'x-robots-tag': 'noindex'}
+      })
+    }
+    ;(await draftMode()).enable()
+    // An editor opening the link sees what its visitors see
+    cookieStore.delete(editorCookieName)
+    cookieStore.set(shareCookieName, shared.share.id, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/'
+    })
+    const location = new URL(shared.entry.url || '/', requestOrigin(request))
+    return new Response('Redirecting...', {
+      status: 302,
+      headers: {
+        location: String(location),
+        'cache-control': 'no-store',
+        'x-robots-tag': 'noindex'
+      }
+    })
+  }
+
   return handle
+}
+
+function requestOrigin(request: Request): string {
+  const url = new URL(request.url)
+  // Next.js incorrectly reports 0.0.0.0 as the hostname if the server is
+  // listening on all interfaces
+  if (url.hostname === '0.0.0.0') url.hostname = 'localhost'
+  return url.origin
 }
 
 /** An error response in the shape the core handler answers with. */

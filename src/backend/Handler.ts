@@ -48,6 +48,7 @@ import {FileData} from '#/core/media/MediaTypes.js'
 import {assertUploadSize} from '#/core/media/UploadLimits.js'
 import {Permission, Policy, type Resource} from '#/core/Role.js'
 import {getScope} from '#/core/Scope.js'
+import {createShareId, type EntryShare, type SharedEntry} from '#/core/Share.js'
 import {ShaMismatchError} from '#/core/source/ShaMismatchError.js'
 import {type RemoteSource, sourceFromTree} from '#/core/source/Source.js'
 import type {User, UserInput} from '#/core/User.js'
@@ -56,10 +57,16 @@ import {within} from '#/core/util/Async.js'
 import {isRecord} from '#/core/util/Objects.js'
 import {fileVersions} from '#/core/util/EntryFilenames.js'
 import {isAbsolute, normalize, relative} from '#/core/util/Paths.js'
-import {array, number, object, optional, string} from 'cito'
+import {array, nullable, number, object, optional, string} from 'cito'
 import PLazy from 'p-lazy'
 import {InvalidCredentialsError, MissingCredentialsError} from './Auth.js'
 import {HandleAction} from './HandleAction.js'
+import type {
+  FailedScheduledChange,
+  ScheduledChange,
+  ScheduleStatus
+} from '#/core/EntrySchedule.js'
+import {dueSchedules, scheduleUser} from './Schedule.js'
 import {proxyMediaUrl} from './api/ProxyMedia.js'
 import {applyPreview, decodePreviewRequest} from './resolver/ParsePreview.js'
 import {createThrottledSync, syncWait} from './util/Syncable.js'
@@ -67,6 +74,11 @@ import {createThrottledSync, syncWait} from './util/Syncable.js'
 const PrepareBody = object({
   filename: string,
   size: optional(number)
+})
+
+const ShareBody = object({
+  entryId: string,
+  locale: nullable(string)
 })
 
 export interface Handler {
@@ -587,26 +599,132 @@ export function createHandler({
           if (forwarded) return forwarded
         }
         expectJson()
-        let mutations = (await body) as ReadonlyArray<Mutation>
+        const {claims} = user
+        // Schedules credit the user who sets them, not who the client names
+        const mutations = ((await body) as ReadonlyArray<Mutation>).map(
+          mutation => {
+            if (mutation.op !== 'schedule') return mutation
+            // Only the scheduled task records errors
+            const {by: _, error: __, ...rest} = mutation
+            return claims.name && claims.email
+              ? {...rest, by: {name: claims.name, email: claims.email}}
+              : rest
+          }
+        )
+        const sha = await commit(mutations, claims, user.policy)
+        return Response.json({sha})
+      }
+
+      // Carry out the schedules that are due, eg. called by a cron job
+      if (
+        action === HandleAction.Schedule &&
+        (request.method === 'GET' || request.method === 'POST')
+      ) {
+        if (!cms.config.enableScheduling)
+          throw new HttpError(
+            ErrorCode.NotFound,
+            'Scheduled publishing is not enabled, see Config.enableScheduling'
+          )
+        // Only the api key runs it, so the commits go through the remote of
+        // the deployment rather than as a signed in user
+        if (userCtx && !context.isDev)
+          throw new HttpError(
+            ErrorCode.Forbidden,
+            'Run scheduled publishing with the api key'
+          )
+        await sync(cnx, 'schedule')
+        const ranAt = new Date().toISOString()
+        const done = Array<ScheduledChange>()
+        const failed = Array<FailedScheduledChange>()
+        // Permissions were checked when the schedule was set
+        const allowAll = async () => Policy.ALLOW_ALL
+        for (const {user, change, mutation} of await dueSchedules(local)) {
+          try {
+            // Another run or a change to the schedule meanwhile leaves
+            // nothing to commit
+            const sha = await commit([mutation], user, allowAll, true)
+            if (sha) done.push(change)
+          } catch (error) {
+            const message =
+              error instanceof Error ? error.message : String(error)
+            console.error('Alinea could not carry out a schedule', error)
+            failed.push({...change, error: message})
+            // Show editors why on the entry, it is tried again next run
+            const {id, locale, action, at} = change
+            await commit(
+              [{op: 'schedule', id, locale, action, at, error: message}],
+              scheduleUser,
+              allowAll,
+              true
+            ).catch(error => {
+              console.error('Alinea could not record a failed schedule', error)
+            })
+          }
+        }
+        // The dashboard warns when the task has not run for a while
+        try {
+          await cnx.logScheduleRun?.({ranAt, done, failed})
+        } catch (error) {
+          console.error('Alinea could not log the scheduled task', error)
+        }
+        return Response.json(
+          {done, failed},
+          {status: failed.length > 0 ? 500 : 200}
+        )
+      }
+
+      if (action === HandleAction.ScheduleStatus && request.method === 'GET') {
+        expectUser()
+        expectJson()
+        if (!cnx.lastScheduleRun)
+          return Response.json({logged: false} satisfies ScheduleStatus)
+        try {
+          const lastRun = await cnx.lastScheduleRun()
+          // Only when and how it went: the entries it changed may not be
+          // readable by this user
+          return Response.json({
+            logged: true,
+            lastRun: lastRun && {
+              ranAt: lastRun.ranAt,
+              failed: lastRun.failed.length
+            }
+          } satisfies ScheduleStatus)
+        } catch (error) {
+          // A log that can't be read tells nothing about the task
+          console.error('Alinea could not read the scheduled task log', error)
+          return Response.json({logged: false} satisfies ScheduleStatus)
+        }
+      }
+
+      /**
+       * Commit mutations as a user: on top of the latest content, retrying
+       * on top of commits that land meanwhile, and run the commit hooks
+       */
+      async function commit(
+        input: ReadonlyArray<Mutation>,
+        user: User,
+        createPolicy: () => Promise<Policy>,
+        // Scheduled changes can turn out to have nothing left to do
+        skipEmpty = false
+      ): Promise<string | undefined> {
+        let mutations = input
         const formsBefore = await removedForms(mutations)
         await sync(cnx, 'commit')
-        const adjusted = await hooks.beforeCommit?.({
-          mutations,
-          user: user.claims
-        })
+        const adjusted = await hooks.beforeCommit?.({mutations, user})
         if (adjusted) mutations = adjusted
         const before = hooks.afterCommit
           ? await committedEntries(local, mutations)
           : []
-        const attempt = async (retry = 0): Promise<string> => {
+        const attempt = async (retry = 0): Promise<string | undefined> => {
           if (retry > 0) await sync(cnx, 'commit retry')
           // Granted from the content the commit is made on, which can hold
           // entries this server had not synced before, such as a new draft
-          const policy = await user.policy()
+          const policy = await createPolicy()
           const request = {
             ...(await local.request(mutations, policy)),
-            user: user.claims
+            user
           }
+          if (skipEmpty && request.changes.length === 0) return undefined
           let sha: string
           try {
             sha = (await cnx.write(request)).sha
@@ -630,6 +748,7 @@ export function createHandler({
           return sha
         }
         const sha = await attempt()
+        if (sha === undefined) return undefined
         await removeSubmissionsOf(formsBefore)
         try {
           if (hooks.afterCommit) {
@@ -637,7 +756,7 @@ export function createHandler({
             await hooks.afterCommit({
               mutations,
               sha,
-              user: user.claims,
+              user,
               entries,
               removed: removedEntries(before, entries)
             })
@@ -645,7 +764,7 @@ export function createHandler({
         } catch (error) {
           console.error('Alinea afterCommit hook failed', error)
         }
-        return Response.json({sha})
+        return sha
       }
 
       // History
@@ -673,6 +792,78 @@ export function createHandler({
         for (const entry of entries) policy.assert(Permission.Read, entry)
         const result = revisionId ? record : await cnx.revisions(file)
         return Response.json(result ?? null)
+      }
+
+      // Share links
+      if (action === HandleAction.Share) {
+        expectJson()
+        if (
+          !cnx.findShare ||
+          !cnx.storeShare ||
+          !cnx.getShare ||
+          !cnx.removeShare
+        )
+          throw new HttpError(
+            ErrorCode.NotFound,
+            'This backend does not store share links'
+          )
+        // The site looks up the link a visitor opened with its api key, the
+        // dashboard manages the links of entries
+        const shareId = params.get('id')
+        if (request.method === 'GET' && shareId) {
+          const share = await cnx.findShare(shareId)
+          if (!share) return Response.json(null)
+          await periodicSync(cnx, cms.config.syncInterval)
+          const entry = await local.first({
+            select: Entry,
+            id: share.entryId,
+            locale: share.locale,
+            status: 'preferDraft'
+          })
+          const shared: SharedEntry | null = entry ? {share, entry} : null
+          return Response.json(shared)
+        }
+        const user = expectUser()
+        const isPost = request.method === 'POST'
+        const {entryId, locale} = isPost
+          ? ShareBody(await body)
+          : {
+              entryId: string(params.get('entryId')),
+              locale: params.get('locale') || null
+            }
+        const entry = await local.first({
+          select: Entry,
+          id: entryId,
+          locale,
+          status: 'preferDraft'
+        })
+        if (!entry) throw new HttpError(ErrorCode.NotFound, 'Entry not found')
+        const policy = await user.policy()
+        if (request.method === 'GET') {
+          policy.assert(Permission.Read, entry)
+          return Response.json((await cnx.getShare(entryId, locale)) ?? null)
+        }
+        // Who may edit the entry decides who sees its drafts
+        policy.assert(Permission.Update, entry)
+        // Sites route only GET and POST to the handler
+        if (isPost && params.get('operation') === 'remove') {
+          await cnx.removeShare(entryId, locale)
+          return Response.json(null)
+        }
+        if (isPost) {
+          const existing = await cnx.getShare(entryId, locale)
+          if (existing) return Response.json(existing)
+          const share: EntryShare = {
+            id: createShareId(),
+            entryId,
+            locale,
+            createdAt: Date.now(),
+            createdBy: user.claims.name ?? user.claims.email
+          }
+          await cnx.storeShare(share)
+          return Response.json(share)
+        }
+        return new Response('Method not allowed', {status: 405})
       }
 
       // Syncable

@@ -102,7 +102,8 @@ export function composeBackend(
     },
     async capabilities() {
       return {
-        users: hasMethod('listUsers')
+        users: hasMethod('listUsers'),
+        shares: hasMethod('storeShare')
       }
     }
   }
@@ -115,6 +116,9 @@ export function composeBackend(
           throw new Error(`Backend does not implement ${name}`)
         }
   }
+  // Left out when no part implements it, so the handler can tell
+  const optional = (name: keyof RemoteConnection) =>
+    hasMethod(name) ? call(name) : undefined
   // A part that stores blobs, such as the database, answers the blobs it
   // has before the remote is asked, and keeps what is fetched or committed.
   const blobStore = impl.find(isBlobStore)
@@ -150,6 +154,12 @@ export function composeBackend(
     storeFormFile: call('storeFormFile'),
     formFiles: call('formFiles'),
     attachFormFiles: call('attachFormFiles'),
-    readFormFile: call('readFormFile')
+    readFormFile: call('readFormFile'),
+    logScheduleRun: optional('logScheduleRun'),
+    lastScheduleRun: optional('lastScheduleRun'),
+    getShare: optional('getShare'),
+    findShare: optional('findShare'),
+    storeShare: optional('storeShare'),
+    removeShare: optional('removeShare')
   }
 }

@@ -48,6 +48,9 @@
   gap: 8px;
 }
 
-.PreviewToolbar-open {
+.PreviewToolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-inline-start: auto;
 }

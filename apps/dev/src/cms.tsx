@@ -45,6 +45,7 @@ const editor = Config.role('Editor', {
 
 export const cms = createCMS({
   enableDrafts: true,
+  enableScheduling: true,
   preview: true,
   handlerUrl: '/api/cms',
   baseUrl: {

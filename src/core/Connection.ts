@@ -5,8 +5,10 @@ import type {CommitRequest} from './db/CommitRequest.js'
 import type {Mutation} from './db/Mutation.js'
 import type {Draft, DraftKey} from './Draft.js'
 import type {EntryRecord} from './EntryRecord.js'
+import type {ScheduleRun, ScheduleStatus} from './EntrySchedule.js'
 import type {AnyQueryResult, GraphQuery} from './Graph.js'
 import type {GetBlobsOptions} from './source/Source.js'
+import type {SharesApi, ShareStore} from './Share.js'
 import type {ReadonlyTree} from './source/Tree.js'
 import type {User, UserInput} from './User.js'
 
@@ -34,6 +36,15 @@ export interface UserApi {
 
 export interface BackendCapabilities {
   users: boolean
+  /** Entries can be shared with a link to their latest draft */
+  shares?: boolean
+}
+
+/** Keeps a log of the runs of the scheduled task, see EntrySchedule */
+export interface ScheduleLogApi {
+  logScheduleRun(run: ScheduleRun): Promise<void>
+  /** The last run, if any was logged */
+  lastScheduleRun(): Promise<ScheduleRun | undefined>
 }
 
 export interface CapabilitiesApi {
@@ -41,7 +52,12 @@ export interface CapabilitiesApi {
 }
 
 export interface RemoteConnection
-  extends Connection, AuthApi, CapabilitiesApi {}
+  extends
+    Connection,
+    AuthApi,
+    CapabilitiesApi,
+    Partial<ScheduleLogApi>,
+    Partial<ShareStore> {}
 
 export interface BrowserConnection extends Connection {
   logout?(): Promise<void>
@@ -49,7 +65,14 @@ export interface BrowserConnection extends Connection {
 
 /** A handler seen from the dashboard or an app: it commits by mutating. */
 export interface LocalConnection
-  extends SyncApi, HistoryApi, DraftsApi, UploadsApi, UserApi, CapabilitiesApi {
+  extends
+    SyncApi,
+    HistoryApi,
+    DraftsApi,
+    UploadsApi,
+    UserApi,
+    CapabilitiesApi,
+    SharesApi {
   mutate(mutations: Array<Mutation>): Promise<{sha: string}>
   previewToken(): Promise<string>
   resolve<Query extends GraphQuery>(
@@ -69,6 +92,8 @@ export interface LocalConnection
    * its form: a signed url of `forms.files`, or an object url of its bytes
    */
   submissionFile(entryId: string, id: string): Promise<string>
+  /** Whether the scheduled task runs, see EntrySchedule */
+  scheduleStatus?(): Promise<ScheduleStatus>
   /**
    * Listen for the handler running another config than this connection was
    * built with, as after a deploy. Returns a function that stops listening.

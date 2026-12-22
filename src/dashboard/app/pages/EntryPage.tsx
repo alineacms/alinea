@@ -63,6 +63,7 @@ import {
   entrySidebar,
   type EntrySidebarProps
 } from './../EntrySidebar.js'
+import {EntryScheduleNotice} from '../EntryScheduleNotice.js'
 import {EntryTranslationBanner} from './../EntryTranslationBanner.js'
 import {Explorer} from './../Explorer.js'
 import {BlockSheetProvider} from '../BlockSheet.js'
@@ -330,6 +331,9 @@ function EntryEditorContent({
   const setSourceLocale = useSetAtom(localeData.translationSourceLocale)
   const saveDraft = useSetAtom(localeData.saveDraft)
   const publishEdits = useSetAtom(localeData.publishEdits)
+  const schedules = useAtomValueRaw(localeData.schedules)
+  const schedule = useSetAtom(localeData.schedule)
+  const openScheduling = useSetAtom(localeData.openScheduling)
   const hasErrors = useAtomValueRaw(localeData.hasErrors(editNode))
   const reset = useSetAtom(editNode.reset)
   const [routeBlock, setRouteBlock] = useAtom(routeBlockAtom)
@@ -413,6 +417,22 @@ function EntryEditorContent({
               {translationBanner}
             </div>
           )}
+          {!isUntranslated &&
+            (['publish', 'unpublish'] as const).map(action => {
+              const scheduled = schedules[action]
+              if (!scheduled) return null
+              return (
+                <div key={action} className={styles.EntryEditor.banner()}>
+                  <EntryScheduleNotice
+                    action={action}
+                    schedule={scheduled}
+                    editable={access.publish}
+                    onChange={openScheduling}
+                    onCancel={action => schedule(action, null)}
+                  />
+                </div>
+              )
+            })}
 
           <NodeEditor node={node} type={entryForm(type.type)}>
             <EntryFields />

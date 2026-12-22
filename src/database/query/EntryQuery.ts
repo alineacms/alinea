@@ -159,7 +159,7 @@ class Expressions {
     if (expr) {
       const internal = getExpr(expr)
       if (internal.type === 'entryField' && internal.path)
-        return this.data([...internal.path, name])
+        return this.data([...internal.path, internal.name])
     }
     throw new Error(`Unsupported SQL entry field: ${name}`)
   }
