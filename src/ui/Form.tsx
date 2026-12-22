@@ -201,9 +201,9 @@ export function Form({
     (sendsToHandler
       ? (file: FormUploadFile) => requestUpload(form, file)
       : undefined)
-  // Hidden inputs can take a parameter of the address of the page, which
-  // the server rendering the form does not see
-  const [address, setAddress] = useState<Record<string, string>>({})
+  // Choices and hidden inputs can take a parameter of the address of the page,
+  // which the server rendering the form does not see
+  const [address, setAddress] = useState<StartValues>({})
   const definition = useMemo(() => {
     const given = {...prefilled, ...address}
     return Object.keys(given).length > 0 ? prefill(defined, given) : defined
@@ -374,10 +374,13 @@ export function Form({
   )
 }
 
+/** Answers the form starts with by key, checkboxes can have several */
+type StartValues = Record<string, string | Array<string>>
+
 /** The definition with the initial values of inputs replaced */
 function prefill(
   definition: FormDefinition,
-  values: Record<string, string>
+  values: StartValues
 ): FormDefinition {
   const fill = (input: FormInputData): FormInputData => {
     if (!(input.key in values)) return input
@@ -399,16 +402,27 @@ function prefill(
   })
 }
 
-/** The answers of hidden inputs that read a parameter of the address */
-function addressValues(definition: FormDefinition): Record<string, string> {
+/**
+ * The answers the address of the page gives: the options its parameters name
+ * by the key of their input, and the parameters hidden inputs read. Other
+ * inputs do not take one, so a link can not write text in the form.
+ */
+function addressValues(definition: FormDefinition): StartValues {
   const params = new URLSearchParams(window.location.search)
   const inputs = inputsOf(
     definition.flatMap(item =>
       item.control !== 'section' ? [item] : item.repeat ? [] : item.inputs
     )
   )
-  const result: Record<string, string> = {}
+  const result: StartValues = {}
   for (const input of inputs) {
+    if (input.choices) {
+      const options = new Set(input.choices.map(choice => choice.value))
+      const found = params.getAll(input.key).filter(value => options.has(value))
+      if (found.length > 0)
+        result[input.key] = input.control === 'checkboxes' ? found : found[0]
+      continue
+    }
     const param = input.settings.param
     if (input.attributes.type !== 'hidden' || typeof param !== 'string')
       continue
@@ -495,12 +509,15 @@ function FormItemView({
     placeholderLabel: placeholderLabels && takesPlaceholder(item),
     views
   }
+  // Controls read their initial value once: choices the address selects after
+  // the first render start over with it
+  const start = item.choices && String(item.initialValue)
   const Custom = (views as Record<string, unknown>)[item.type]
   if (typeof Custom === 'function') {
     const View = Custom as ComponentType<FormInputViewProps>
-    return <View {...props} />
+    return <View key={start} {...props} />
   }
-  return <FormInput {...props} />
+  return <FormInput key={start} {...props} />
 }
 
 /**
