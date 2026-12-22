@@ -20,6 +20,8 @@
 - List fields take `compact` for short rows, eg. the options of a select.
 - A text field that is not translated yet shows the text of another language
   as its placeholder, unless it has a `placeholder` of its own.
+- Empty SEO and Open Graph fields show what the previewed page renders as their
+  placeholder.
 - `SortableListGroup` lets items move between the sortable lists in it, and
   `Badge` takes `color="destructive"`.
 
