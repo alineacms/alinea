@@ -1,16 +1,21 @@
+import {Badge} from '#/components.js'
 import {Field} from '#/core/Field.js'
+import {getType} from '#/core/Internal.js'
 import {RichTextField} from '#/core/field/RichTextField.js'
 import {Node, type TextDoc, TextNode, textDoc} from '#/core/TextDoc.js'
+import {Type} from '#/core/Type.js'
 import {isEmptyValue, isRecord} from '#/core/util/Objects.js'
+import {CodeField} from '#/field/code/CodeField.js'
 import {DateField} from '#/field/date/DateField.js'
+import {JsonField} from '#/field/json/JsonField.js'
 import {TimeField} from '#/field/time/TimeField.js'
 import {RichText} from '#/ui/RichText.js'
 import styler from '@alinea/styler'
 import type {PropsWithChildren, ReactNode} from 'react'
 import {
   changedParts,
-  type MergeValueType,
-  rowLabel
+  type EntryMergeContext,
+  type MergeValueType
 } from '../atoms/entryMerge.js'
 import {
   diff,
@@ -19,11 +24,8 @@ import {
   inlineDiff,
   type NodeChange
 } from '../atoms/mergeDiff.js'
-import {
-  CompactField,
-  type CompactFieldContext,
-  compactFieldText
-} from './CompactField.js'
+import {compactFieldText} from './CompactField.js'
+import {EntryMergeLink, isLink} from './EntryMergeLink.js'
 import css from './EntryMergeDiff.module.css'
 
 const styles = styler(css)
@@ -32,7 +34,7 @@ export interface EntryMergeDiffProps {
   part: MergeValueType
   base: unknown
   value: unknown
-  context: CompactFieldContext
+  context: EntryMergeContext
 }
 
 /** What changed in a value: removed is struck through, added is marked */
@@ -95,7 +97,11 @@ function EntryMergeValue({part, base, value, context}: EntryMergeDiffProps) {
     )
   if (isText(field, base) && isText(field, value))
     return (
-      <span className={styles.EntryMergeDiff.text()}>
+      <span
+        className={styles.EntryMergeDiff.text({
+          code: field instanceof CodeField
+        })}
+      >
         <EntryMergeText
           before={textNodes(base)}
           after={textNodes(value)}
@@ -106,54 +112,91 @@ function EntryMergeValue({part, base, value, context}: EntryMergeDiffProps) {
     )
   if (isPlainList(base) && isPlainList(value))
     return (
-      <span className={styles.EntryMergeDiff.items()}>
-        {diff(base ?? [], value ?? []).map((run, index) => (
-          <EntryMergeRun
-            key={index}
-            run={run}
-            render={items =>
-              items.map(item => textOf(field, [item], context)).join(', ')
-            }
-          />
-        ))}
-        {isEmptyValue(value) && <EntryMergeNote>Removed</EntryMergeNote>}
+      <span className={styles.EntryMergeDiff.tags()}>
+        {diff(base ?? [], value ?? []).flatMap((run, index) =>
+          tagStates.flatMap(state =>
+            (run[state] ?? []).map(item => (
+              <EntryMergeTag key={`${index}/${item}/${state}`} state={state}>
+                {textOf(field, [item], context)}
+              </EntryMergeTag>
+            ))
+          )
+        )}
+      </span>
+    )
+  if (hasLinks(base) || hasLinks(value))
+    return (
+      <span className={styles.EntryMergeDiff.links()}>
+        {[base]
+          .flat()
+          .filter(isLink)
+          .map((link, index) => (
+            <EntryMergeRemoved key={`removed-${index}`} box>
+              <EntryMergeLink
+                field={field}
+                link={link}
+                context={context}
+                removed
+              />
+            </EntryMergeRemoved>
+          ))}
+        {[value]
+          .flat()
+          .filter(isLink)
+          .map((link, index) => (
+            <EntryMergeAdded key={`added-${index}`} box>
+              <EntryMergeLink field={field} link={link} context={context} />
+            </EntryMergeAdded>
+          ))}
       </span>
     )
   return (
-    <span className={styles.EntryMergeDiff.items()}>
+    <span
+      className={styles.EntryMergeDiff.text({
+        code: field instanceof CodeField || field instanceof JsonField
+      })}
+    >
       {!isEmptyValue(base) && (
-        <EntryMergeRemoved>
-          <EntryMergePlain field={field} value={base} context={context} />
-        </EntryMergeRemoved>
-      )}
+        <EntryMergeRemoved>{textOf(field, base, context)}</EntryMergeRemoved>
+      )}{' '}
       {isEmptyValue(value) ? (
         <EntryMergeNote>Removed</EntryMergeNote>
       ) : (
-        <EntryMergeAdded>
-          <EntryMergePlain field={field} value={value} context={context} />
-        </EntryMergeAdded>
+        <EntryMergeAdded>{textOf(field, value, context)}</EntryMergeAdded>
       )}
     </span>
   )
 }
 
-interface EntryMergePlainProps {
-  field?: Field
-  value: unknown
-  context: CompactFieldContext
+function hasLinks(value: unknown) {
+  return [value].flat().some(isLink)
 }
 
-function EntryMergePlain({field, value, context}: EntryMergePlainProps) {
-  if (!field) return JSON.stringify(value)
-  return <CompactField field={field} value={value} {...context} wrap />
+const tagStates = ['same', 'removed', 'added'] as const
+
+interface EntryMergeTagProps extends PropsWithChildren {
+  state: (typeof tagStates)[number]
+}
+
+function EntryMergeTag({state, children}: EntryMergeTagProps) {
+  const tag = (
+    <Badge className={styles.EntryMergeDiff.tag({[state]: true})}>
+      {children}
+    </Badge>
+  )
+  if (state === 'removed')
+    return <del className={styles.EntryMergeDiff.tags.item()}>{tag}</del>
+  if (state === 'added')
+    return <ins className={styles.EntryMergeDiff.tags.item()}>{tag}</ins>
+  return tag
 }
 
 function textOf(
   field: Field | undefined,
   value: unknown,
-  context: CompactFieldContext
+  context: EntryMergeContext
 ) {
-  return field ? compactFieldText(field, value, context) : String(value)
+  return field ? compactFieldText(field, value, context) : JSON.stringify(value)
 }
 
 /** Text an editor typed, not the key of an option, a date or a time */
@@ -179,7 +222,7 @@ interface EntryMergeDocProps {
   part: MergeValueType
   base: TextDoc
   value: TextDoc
-  context: CompactFieldContext
+  context: EntryMergeContext
 }
 
 function EntryMergeDoc({part, base, value, context}: EntryMergeDocProps) {
@@ -207,7 +250,7 @@ function EntryMergeDoc({part, base, value, context}: EntryMergeDocProps) {
 interface EntryMergeNodeProps {
   change: NodeChange
   field?: Field
-  context: CompactFieldContext
+  context: EntryMergeContext
 }
 
 function EntryMergeNode({change, field, context}: EntryMergeNodeProps) {
@@ -219,10 +262,15 @@ function EntryMergeNode({change, field, context}: EntryMergeNodeProps) {
   const row = schema?.[node._type]
   if (row)
     return (
-      <span className={styles.EntryMergeDiff.part()}>
-        <span className={styles.EntryMergeDiff.label()}>
-          {rowLabel(row, {...node})}
-        </span>
+      <span
+        className={styles.EntryMergeDiff.box({
+          added: !before,
+          removed: !after
+        })}
+      >
+        <Badge icon={getType(row).icon} size="sm" color="primary">
+          {Type.label(row)}
+        </Badge>{' '}
         <EntryMergeDiff
           part={{row}}
           base={before}
@@ -248,12 +296,12 @@ function EntryMergeNode({change, field, context}: EntryMergeNodeProps) {
   return (
     <>
       {before && (
-        <EntryMergeRemoved block>
+        <EntryMergeRemoved box>
           <EntryMergeRichText doc={[before]} context={context} />
         </EntryMergeRemoved>
       )}
       {after && (
-        <EntryMergeAdded block>
+        <EntryMergeAdded box>
           <EntryMergeRichText doc={[after]} context={context} />
         </EntryMergeAdded>
       )}
@@ -268,7 +316,7 @@ function isLine(node: Node): node is Node & {content?: TextDoc} {
 interface EntryMergeTextProps {
   before: TextDoc
   after: TextDoc
-  context: CompactFieldContext
+  context: EntryMergeContext
 }
 
 /** Text with the words that changed */
@@ -330,17 +378,36 @@ function EntryMergeRun<Item>({run, render}: EntryMergeRunProps<Item>) {
 }
 
 interface EntryMergeMarkProps extends PropsWithChildren {
-  block?: boolean
+  /** Around a paragraph, block or link, rather than words */
+  box?: boolean
 }
 
-function EntryMergeRemoved({block, children}: EntryMergeMarkProps) {
+function EntryMergeRemoved({box, children}: EntryMergeMarkProps) {
   return (
-    <del className={styles.EntryMergeDiff.removed({block})}>{children}</del>
+    <del
+      className={
+        box
+          ? styles.EntryMergeDiff.box({removed: true})
+          : styles.EntryMergeDiff.removed()
+      }
+    >
+      {children}
+    </del>
   )
 }
 
-function EntryMergeAdded({block, children}: EntryMergeMarkProps) {
-  return <ins className={styles.EntryMergeDiff.added({block})}>{children}</ins>
+function EntryMergeAdded({box, children}: EntryMergeMarkProps) {
+  return (
+    <ins
+      className={
+        box
+          ? styles.EntryMergeDiff.box({added: true})
+          : styles.EntryMergeDiff.added()
+      }
+    >
+      {children}
+    </ins>
+  )
 }
 
 function EntryMergeNote({children}: PropsWithChildren) {
@@ -349,14 +416,14 @@ function EntryMergeNote({children}: PropsWithChildren) {
 
 interface EntryMergeRichTextProps {
   doc: TextDoc
-  context: CompactFieldContext
+  context: EntryMergeContext
 }
 
 function EntryMergeRichText({doc, context}: EntryMergeRichTextProps) {
   // Images link to an entry, their source is only known in queries
   if (doc.length === 1 && doc[0]._type === 'image') {
     const node = doc[0] as Node & {_entry?: string; src?: string; alt?: string}
-    const link = context.links?.get(String(node._entry))
+    const link = context.links.get(String(node._entry))
     const src = link?.preview ?? node.src
     return (
       <span className={styles.EntryMergeDiff.image()}>
@@ -367,7 +434,9 @@ function EntryMergeRichText({doc, context}: EntryMergeRichTextProps) {
             src={src}
           />
         )}
-        {link?.title ?? (node.alt || 'Image')}
+        <span className={styles.EntryMergeDiff.image.title()}>
+          {link?.title ?? (node.alt || 'Image')}
+        </span>
       </span>
     )
   }
@@ -383,17 +452,17 @@ function EntryMergeRichText({doc, context}: EntryMergeRichTextProps) {
       p={<span className={styles.EntryMergeDiff.line()} />}
       ul={<ul className={styles.EntryMergeDiff.list()} />}
       ol={<ol className={styles.EntryMergeDiff.list()} />}
-      a={EntryMergeLink}
+      a={EntryMergeAnchor}
     />
   )
 }
 
 /** Links to an entry get its title as href, which is shown and not followed */
-function linkTargets(value: unknown, context: CompactFieldContext): unknown {
+function linkTargets(value: unknown, context: EntryMergeContext): unknown {
   if (Array.isArray(value)) return value.map(item => linkTargets(item, context))
   if (!isRecord(value)) return value
   if (value._type === 'link') {
-    const link = context.links?.get(String(value._entry))
+    const link = context.links.get(String(value._entry))
     return link ? {...value, href: link.title} : value
   }
   return {
@@ -412,12 +481,12 @@ function EntryMergeHeading({children}: PropsWithChildren) {
   )
 }
 
-interface EntryMergeLinkProps extends PropsWithChildren {
+interface EntryMergeAnchorProps extends PropsWithChildren {
   href?: string
 }
 
 // Following a link would leave the edits behind
-function EntryMergeLink({href, children}: EntryMergeLinkProps) {
+function EntryMergeAnchor({href, children}: EntryMergeAnchorProps) {
   return (
     <>
       <span className={styles.EntryMergeDiff.link()}>{children}</span>

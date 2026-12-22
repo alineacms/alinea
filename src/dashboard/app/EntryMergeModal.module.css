@@ -51,7 +51,7 @@
 .EntryMergeModal-change {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  align-items: baseline;
+  align-items: start;
   gap: 4px 16px;
 
   @media (max-width: 600px) {

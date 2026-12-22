@@ -9,6 +9,8 @@ import {policyAtom} from './user.js'
 export interface LinkedEntry {
   id: string
   title: string
+  /** The name of its type */
+  type: string
   /** A small data url preview of an image */
   preview?: string
   averageColor?: string
@@ -33,6 +35,7 @@ export async function linkedEntryVersions(
     select: {
       id: Entry.id,
       title: Entry.title,
+      type: Entry.type,
       workspace: Entry.workspace,
       root: Entry.root,
       locale: Entry.locale,
@@ -63,6 +66,7 @@ export function pickLinkedEntry(
   return {
     id: row.id,
     title: row.title,
+    type: row.type,
     preview: row.preview || undefined,
     averageColor: row.averageColor || undefined
   }

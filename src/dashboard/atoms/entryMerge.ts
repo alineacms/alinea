@@ -33,32 +33,35 @@ export interface EntryMergeChange extends MergePart {
   value: unknown
 }
 
-export interface EntryMerge {
+export interface EntryMerge extends EntryMergeContext {
   /** Who saved the entry meanwhile, and when */
   name?: string
   date?: number
   conflicts: Array<EntryMergeConflict>
   /** Their other changes, which are merged without a question */
   merged: Array<EntryMergeChange>
+}
+
+export interface EntryMergeLink {
+  title: string
+  type?: Type
+  preview?: string
+}
+
+/** What it takes to show the values of the entry */
+export interface EntryMergeContext {
   /** The locale of the entry, picks the value of localised fields */
   locale: string | null
   /** Titles and previews of the entries the values link to, by id */
   links: ReadonlyMap<string, EntryMergeLink>
 }
 
-export interface EntryMergeLink {
-  title: string
-  preview?: string
-}
-
-export interface EntryMergeInput {
+export interface EntryMergeInput extends EntryMergeContext {
   type: Type
   loaded: Record<string, unknown>
   mine: Record<string, unknown>
   theirs: Record<string, unknown>
   conflicts: Array<Array<string>>
-  locale: string | null
-  links: ReadonlyMap<string, EntryMergeLink>
   name?: string
   date?: number
 }
@@ -207,7 +210,7 @@ function recordType(field: Field | undefined): Type | undefined {
 }
 
 /** The first text of a row tells which one it is */
-export function rowLabel(row: Type, value: Record<string, unknown>): string {
+function rowLabel(row: Type, value: Record<string, unknown>): string {
   const title = entries(Type.fields(row))
     .filter(([, field]) => field instanceof TextField)
     .map(([key]) => value[key])

@@ -1,5 +1,6 @@
 .EntryMergeDiff,
-.EntryMergeDiff-doc {
+.EntryMergeDiff-doc,
+.EntryMergeDiff-links {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -7,11 +8,15 @@
 }
 
 .EntryMergeDiff {
-  padding-top: 3px;
+  padding-top: 5px;
   color: var(--alinea-fg);
   font-style: normal;
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+.EntryMergeDiff-links {
+  gap: 4px;
 }
 
 .EntryMergeDiff-part {
@@ -23,31 +28,22 @@
   display: block;
   color: var(--alinea-fg-muted);
   font-size: 12px;
+  font-weight: 600;
 }
 
 .EntryMergeDiff-text {
   white-space: pre-wrap;
-}
 
-.EntryMergeDiff-items {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 6px;
-  min-width: 0;
+  &.is-code {
+    font-family: var(--alinea-mono-font);
+  }
 }
 
 .EntryMergeDiff-removed,
 .EntryMergeDiff-added {
-  min-width: 0;
   padding: 0 2px;
   border-radius: 3px;
   box-decoration-break: clone;
-
-  &.is-block {
-    display: block;
-    padding: 2px 6px;
-  }
 }
 
 .EntryMergeDiff-removed {
@@ -61,6 +57,57 @@
   text-decoration: none;
 }
 
+/* A paragraph, block or link, bordered like the rows of the editor */
+.EntryMergeDiff-box {
+  display: block;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--alinea-border);
+  border-radius: var(--alinea-radius);
+  text-decoration: none;
+
+  &.is-added {
+    border-color: color-mix(in oklab, var(--alinea-success) 45%, transparent);
+    background: color-mix(in oklab, var(--alinea-success) 10%, transparent);
+  }
+
+  &.is-removed {
+    border-color: color-mix(in oklab, var(--alinea-danger) 35%, transparent);
+    background: color-mix(in oklab, var(--alinea-danger) 7%, transparent);
+    color: var(--alinea-fg-muted);
+
+    /* The text, not the badge of a type */
+    .EntryMergeDiff-line,
+    .EntryMergeDiff-list,
+    .EntryMergeDiff-image-title {
+      text-decoration: line-through;
+    }
+  }
+}
+
+.EntryMergeDiff-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.EntryMergeDiff-tags-item {
+  display: inline-flex;
+  text-decoration: none;
+}
+
+.EntryMergeDiff-tags .EntryMergeDiff-tag {
+  &.is-added {
+    background: color-mix(in oklab, var(--alinea-success) 20%, transparent);
+    color: var(--alinea-fg);
+  }
+
+  &.is-removed {
+    background: color-mix(in oklab, var(--alinea-danger) 14%, transparent);
+    text-decoration: line-through;
+  }
+}
+
 .EntryMergeDiff-note {
   color: var(--alinea-fg-muted);
   font-size: 12px;
@@ -71,6 +118,7 @@
   display: block;
 
   &.is-heading {
+    font-size: 16px;
     font-weight: 600;
   }
 }
@@ -83,6 +131,7 @@
 .EntryMergeDiff-link {
   text-decoration: underline;
 
+  .is-removed &,
   .EntryMergeDiff-removed & {
     text-decoration: underline line-through;
   }
@@ -94,13 +143,22 @@
 
 .EntryMergeDiff-image {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
 
 .EntryMergeDiff-image-preview {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--alinea-radius-sm);
-  object-fit: cover;
+  display: block;
+  max-width: 100%;
+  height: auto;
+
+  .is-removed & {
+    opacity: 0.5;
+  }
+}
+
+.EntryMergeDiff-image-title {
+  color: var(--alinea-fg-muted);
+  font-size: 12px;
 }

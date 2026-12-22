@@ -93,14 +93,14 @@ test('shows links by where they go', async ({mount, page}) => {
   // Links with the same title still tell apart
   const website = page.getByRole('radiogroup', {name: 'Website'})
   await expect(
-    website.getByText('https://example.com/shop · Note Opens in May')
+    website.getByText('https://example.com/shop · Note: Opens in May')
   ).toBeVisible()
   await expect(
     website.getByText('https://shop.example.com · Opens in a new tab')
   ).toBeVisible()
   const image = page.getByRole('radiogroup', {name: 'Image'})
-  await expect(image.getByText('Ferns on a shelf')).toBeVisible()
-  await expect(image.getByText('Removed')).toBeVisible()
+  await expect(image.getByText('Portrait')).toBeVisible()
+  await expect(image.getByRole('deletion')).toHaveCount(2)
 })
 
 test('marks what changed in rich text', async ({mount, page}) => {
@@ -111,5 +111,5 @@ test('marks what changed in rich text', async ({mount, page}) => {
     /[67]00/
   )
   await expect(article.getByText('(Shop)')).toBeVisible()
-  await expect(article.getByText('Ferns on a shelf')).toBeVisible()
+  await expect(article.getByText('Portrait')).toBeVisible()
 })

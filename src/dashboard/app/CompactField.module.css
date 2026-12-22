@@ -142,39 +142,3 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.CompactField-link-detail {
-  display: block;
-  color: var(--alinea-fg-muted);
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-
-.CompactField[data-wrap] {
-  /* Values that were removed are struck through by what is around them */
-  &,
-  .CompactField-items,
-  .CompactField-link,
-  .CompactField-link-label,
-  .CompactField-link-detail,
-  .CompactField-text,
-  .CompactField-json {
-    text-decoration: inherit;
-  }
-
-  .CompactField-items,
-  .CompactField-record {
-    flex-wrap: wrap;
-  }
-
-  .CompactField-text,
-  .CompactField-json {
-    overflow-wrap: anywhere;
-    white-space: pre-line;
-  }
-
-  .CompactField-link-label {
-    overflow-wrap: anywhere;
-    white-space: normal;
-  }
-}

@@ -857,11 +857,13 @@ export class EntryLocaleAtoms {
 
   /** Titles and previews of the linked entries the user can read */
   async #links(get: Getter, ids: Array<string>) {
+    const {schema} = get(configAtom)
     const versions = await linkedEntryVersions(get, ids, Permission.Read)
     return new Map(
       ids.flatMap(id => {
         const entry = pickLinkedEntry(versions.get(id), this.requestedLocale)
-        return entry ? [[id, entry] as const] : []
+        if (!entry) return []
+        return [[id, {...entry, type: schema[entry.type]}] as const]
       })
     )
   }

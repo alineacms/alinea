@@ -1,0 +1,40 @@
+.EntryMergeLink {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.EntryMergeLink-preview {
+  flex-shrink: 0;
+  width: 56px;
+  height: 56px;
+  border-radius: 6px;
+  background: var(--alinea-bg-muted);
+  object-fit: contain;
+
+  &.is-removed {
+    opacity: 0.5;
+  }
+}
+
+.EntryMergeLink-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+
+  &.is-removed {
+    text-decoration: line-through;
+  }
+}
+
+.EntryMergeLink-details {
+  flex-basis: 100%;
+  color: var(--alinea-fg-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+
+  &.is-removed {
+    text-decoration: line-through;
+  }
+}

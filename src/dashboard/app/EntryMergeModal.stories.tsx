@@ -9,6 +9,8 @@ import {rebaseValue} from '#/dashboard/atoms/ReactiveNode.js'
 import {StoryProvider} from '#/dashboard/StoryProvider.js'
 import {Config, Field} from '#/index.js'
 import {useState} from 'react'
+import landscape from '../fixture/content/simple/media/landscape.json' with {type: 'json'}
+import portrait from '../fixture/content/simple/media/portrait.json' with {type: 'json'}
 import {views} from '../../field/views.js'
 import {EntryMergeModal} from './EntryMergeModal.js'
 
@@ -39,19 +41,13 @@ const Page = Config.document('Page', {
   }
 })
 
-// A tiny image as the preview of the linked images
-const preview = (color: string) =>
-  `data:image/svg+xml,${encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="${color}"/></svg>`
-  )}`
-
 const links = new Map<string, EntryMergeLink>([
-  ['home', {title: 'Home'}],
-  ['about', {title: 'About us'}],
-  ['contact', {title: 'Contact'}],
-  ['shop', {title: 'Shop'}],
-  ['tulips', {title: 'Tulips in the garden', preview: preview('#e0567a')}],
-  ['ferns', {title: 'Ferns on a shelf', preview: preview('#3f8f5a')}]
+  ['home', {title: 'Home', type: Page}],
+  ['about', {title: 'About us', type: Page}],
+  ['contact', {title: 'Contact', type: Page}],
+  ['shop', {title: 'Shop', type: Page}],
+  ['valley', {title: 'Path through a valley', preview: landscape.preview}],
+  ['portrait', {title: 'Portrait', preview: portrait.preview}]
 ])
 
 function paragraphs(...lines: Array<string>) {
@@ -166,14 +162,14 @@ const linksAndImages = scenario({
     link: entry('link', 'home'),
     website: website('https://example.com', '_self', ''),
     related: [entry('1', 'home')],
-    image: image('tulips')
+    image: image('valley')
   },
   mine: {
     featured: true,
     link: entry('link', 'about'),
     website: website('https://example.com/shop', '_self', 'Opens in May'),
     related: [entry('1', 'home'), entry('2', 'about')],
-    image: image('ferns')
+    image: image('portrait')
   },
   theirs: {
     featured: false,
@@ -339,7 +335,7 @@ const everyField = scenario({
     data: {a: 1},
     address: {street: 'Main street 1', city: 'Ghent', phone: '09 123'},
     slogan: {en: 'Plants', nl: 'Planten'},
-    gallery: [picture('1', 'tulips')],
+    gallery: [picture('1', 'valley')],
     faq: [question, payment],
     article: [heading, first, section(1, 'A block'), second]
   },
@@ -352,7 +348,7 @@ const everyField = scenario({
     data: {a: 2},
     address: {street: 'Main street 1', city: 'Ghent', phone: '09 999'},
     slogan: {en: 'Plants', nl: 'Mijn planten'},
-    gallery: [picture('1', 'tulips'), picture('2', 'ferns')],
+    gallery: [picture('1', 'valley'), picture('2', 'portrait')],
     faq: [
       {
         ...question,
@@ -373,7 +369,7 @@ const everyField = scenario({
     data: null,
     address: {street: 'Main street 1', city: 'Ghent', phone: ''},
     slogan: {en: 'Plants', nl: 'Onze planten'},
-    gallery: [picture('2', 'ferns')],
+    gallery: [picture('2', 'portrait')],
     faq: [
       {...payment, _index: 'a0'},
       {...question, answer: paragraphs('Three days.')}
@@ -382,7 +378,7 @@ const everyField = scenario({
       heading,
       list,
       first,
-      {_type: 'image', _entry: 'ferns', _link: 'image'},
+      {_type: 'image', _entry: 'portrait', _link: 'image'},
       second
     ]
   }
