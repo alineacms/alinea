@@ -179,6 +179,134 @@ test('repeatable sections add and remove items', () => {
   expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('')
 })
 
+test('choices start with the options the address names by their key', () => {
+  const {happyDOM} = window as unknown as {
+    happyDOM: {setURL(url: string): void}
+  }
+  const base = {required: false, width: 'full', settings: {}} as const
+  const choices = ['press', 'jobs', 'other'].map(value => ({
+    id: value,
+    label: value,
+    value
+  }))
+  const contact: FormDefinition = [
+    {
+      ...base,
+      id: 'topic',
+      type: 'select',
+      label: 'Topic',
+      control: 'select',
+      key: 'topic',
+      attributes: {},
+      choices,
+      initialValue: 'other'
+    },
+    {
+      ...base,
+      id: 'via',
+      type: 'radio',
+      label: 'Via',
+      control: 'radio',
+      key: 'via',
+      attributes: {},
+      choices
+    },
+    {
+      ...base,
+      id: 'about',
+      type: 'checkboxes',
+      label: 'About',
+      control: 'checkboxes',
+      key: 'about',
+      attributes: {},
+      choices
+    },
+    {
+      ...base,
+      id: 'terms',
+      type: 'check',
+      label: 'Terms',
+      control: 'check',
+      key: 'terms',
+      attributes: {}
+    },
+    {
+      ...base,
+      id: 'message',
+      type: 'textarea',
+      label: 'Message',
+      control: 'textarea',
+      key: 'message',
+      attributes: {}
+    },
+    {
+      ...base,
+      id: 'outlet',
+      type: 'text',
+      label: 'Outlet',
+      control: 'input',
+      key: 'outlet',
+      attributes: {type: 'text'},
+      showWhen: {
+        match: 'all',
+        rules: [{input: 'topic', op: 'is', value: ['press']}]
+      }
+    }
+  ]
+  function answersAt(search: string) {
+    happyDOM.setURL(`http://localhost/${search}`)
+    const {container} = render(<Form form={queried(contact)} />)
+    const controls = container.querySelectorAll<HTMLInputElement>(
+      'select, textarea, input[type=text], input:checked'
+    )
+    const found = Array.from(controls, ({name, value}) => [name, value])
+    cleanup()
+    return found.filter(([name]) => !name.startsWith('_'))
+  }
+  try {
+    // The rule on the topic sees it as well
+    expect(
+      answersAt(
+        '?topic=press&via=jobs&about=press&about=other&about=gone&terms=on&message=Hi'
+      )
+    ).toEqual([
+      ['topic', 'press'],
+      ['via', 'jobs'],
+      ['about', 'press'],
+      ['about', 'other'],
+      ['message', ''],
+      ['outlet', '']
+    ])
+    // What the visitor picks stays when the page queries the form again or
+    // passes other values, for the rules as well
+    happyDOM.setURL('http://localhost/?topic=press')
+    const form = () => queried(structuredClone(contact))
+    const {container, rerender} = render(<Form form={form()} />)
+    const topic = () =>
+      container.querySelector<HTMLSelectElement>('[name=topic]')!
+    const outlet = () => container.querySelector('[name=outlet]')
+    expect(outlet()).not.toBeNull()
+    fireEvent.change(topic(), {target: {value: 'jobs'}})
+    for (const values of [undefined, {topic: 'other'}]) {
+      rerender(<Form form={form()} values={values} />)
+      expect(topic().value).toBe('jobs')
+      expect(outlet()).toBeNull()
+    }
+    // A link to the same page selects another option
+    happyDOM.setURL('http://localhost/?topic=other')
+    rerender(<Form form={form()} />)
+    expect(topic().value).toBe('other')
+    cleanup()
+    // Not an option
+    expect(answersAt('?topic=gone')).toEqual([
+      ['topic', 'other'],
+      ['message', '']
+    ])
+  } finally {
+    happyDOM.setURL('about:blank')
+  }
+})
+
 test('a hidden input takes its parameter before the rules see it', () => {
   const {happyDOM} = window as unknown as {
     happyDOM: {setURL(url: string): void}

@@ -201,9 +201,9 @@ export function Form({
     (sendsToHandler
       ? (file: FormUploadFile) => requestUpload(form, file)
       : undefined)
-  // Hidden inputs can take a parameter of the address of the page, which
-  // the server rendering the form does not see
-  const [address, setAddress] = useState<Record<string, string>>({})
+  // Choices and hidden inputs can take a parameter of the address of the page,
+  // which the server rendering the form does not see
+  const [address, setAddress] = useState<StartValues>({})
   const definition = useMemo(() => {
     const given = {...prefilled, ...address}
     return Object.keys(given).length > 0 ? prefill(defined, given) : defined
@@ -217,10 +217,15 @@ export function Form({
   const [values, setValues] = useState(() => initialValues(definition, items))
   // Before the rules see the answers, so the server, which sees them, does
   // not hold the visitor to inputs the form never showed
+  const applied = useRef('{}')
   useEffect(() => {
     const found = addressValues(defined)
-    if (Object.keys(found).length === 0) return
-    setAddress(found)
+    // A refresh of the page queries the form again, what the visitor picked
+    // since stays
+    const next = JSON.stringify(found)
+    if (next === applied.current) return
+    applied.current = next
+    setAddress(current => ({...current, ...found}))
     setValues(current => ({...current, ...found}))
   }, [defined])
   const state = useMemo(
@@ -325,6 +330,7 @@ export function Form({
     ),
     state,
     repeat,
+    address,
     placeholderLabels,
     scope: topScope
   }
@@ -374,10 +380,13 @@ export function Form({
   )
 }
 
+/** Answers the form starts with by key, checkboxes can have several */
+type StartValues = Record<string, string | Array<string>>
+
 /** The definition with the initial values of inputs replaced */
 function prefill(
   definition: FormDefinition,
-  values: Record<string, string>
+  values: StartValues
 ): FormDefinition {
   const fill = (input: FormInputData): FormInputData => {
     if (!(input.key in values)) return input
@@ -399,16 +408,27 @@ function prefill(
   })
 }
 
-/** The answers of hidden inputs that read a parameter of the address */
-function addressValues(definition: FormDefinition): Record<string, string> {
+/**
+ * The answers the address of the page gives: the options its parameters name
+ * by the key of their input, and the parameters hidden inputs read. Other
+ * inputs do not take one, so a link can not write text in the form.
+ */
+function addressValues(definition: FormDefinition): StartValues {
   const params = new URLSearchParams(window.location.search)
   const inputs = inputsOf(
     definition.flatMap(item =>
       item.control !== 'section' ? [item] : item.repeat ? [] : item.inputs
     )
   )
-  const result: Record<string, string> = {}
+  const result: StartValues = {}
   for (const input of inputs) {
+    if (input.choices) {
+      const options = new Set(input.choices.map(choice => choice.value))
+      const found = params.getAll(input.key).filter(value => options.has(value))
+      if (found.length > 0)
+        result[input.key] = input.control === 'checkboxes' ? found : found[0]
+      continue
+    }
     const param = input.settings.param
     if (input.attributes.type !== 'hidden' || typeof param !== 'string')
       continue
@@ -452,6 +472,7 @@ interface FormItemViewProps {
   labels: FormLabels
   errors: Record<string, string>
   state: FormState
+  address: StartValues
   repeat: RepeatActions
   placeholderLabels: boolean
   scope: FormScope
@@ -463,6 +484,7 @@ function FormItemView({
   labels,
   errors,
   state,
+  address,
   repeat,
   placeholderLabels,
   scope
@@ -476,6 +498,7 @@ function FormItemView({
         labels={labels}
         errors={errors}
         state={state}
+        address={address}
         repeat={repeat}
         placeholderLabels={placeholderLabels}
       />
@@ -495,12 +518,15 @@ function FormItemView({
     placeholderLabel: placeholderLabels && takesPlaceholder(item),
     views
   }
+  // Controls read their initial value once: those the address answers after
+  // the first render start over with it
+  const start = String(address[name])
   const Custom = (views as Record<string, unknown>)[item.type]
   if (typeof Custom === 'function') {
     const View = Custom as ComponentType<FormInputViewProps>
-    return <View {...props} />
+    return <View key={start} {...props} />
   }
-  return <FormInput {...props} />
+  return <FormInput key={start} {...props} />
 }
 
 /**
@@ -528,6 +554,7 @@ interface FormSectionProps {
   labels: FormLabels
   errors: Record<string, string>
   state: FormState
+  address: StartValues
   repeat: RepeatActions
   placeholderLabels: boolean
 }
@@ -538,10 +565,19 @@ function FormSection({
   labels,
   errors,
   state,
+  address,
   repeat,
   placeholderLabels
 }: FormSectionProps) {
-  const context = {views, labels, errors, state, repeat, placeholderLabels}
+  const context = {
+    views,
+    labels,
+    errors,
+    state,
+    address,
+    repeat,
+    placeholderLabels
+  }
   const {key} = section
   if (!section.repeat || !key)
     return part(views.section, 'fieldset', {'data-section': section.type}, [

@@ -509,6 +509,37 @@
     },
     {
       "_type": "heading",
+      "level": 3,
+      "content": [
+        {
+          "_type": "text",
+          "text": "Select an option from a link"
+        }
+      ],
+      "_anchor": "select-an-option-from-a-link"
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "A link to the page of a form can select an option: add the key of the input and the value of the option to the address. With `/contact?topic=press` the input with the key `topic` starts on the option with the value `press`, instead of its initial value or the one your site passes in `<Form values>`. Repeat the parameter to check several checkboxes, for example `?topic=press&topic=jobs`."
+        }
+      ]
+    },
+    {
+      "_type": "paragraph",
+      "textAlign": "left",
+      "content": [
+        {
+          "_type": "text",
+          "text": "Values that are not an option are ignored. Text inputs and single checks don't take their answer from the address, so a link can't write a message or accept your terms for a visitor. Use a check to ask for consent, not checkboxes with one option. Inputs in repeatable sections don't either."
+        }
+      ]
+    },
+    {
+      "_type": "heading",
       "level": 2,
       "content": [
         {

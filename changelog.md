@@ -8,6 +8,8 @@
   `<Form form={page.form} />` from `alinea/ui/Form`, which sends the answers to
   the handler, and editors read the answers in a Submissions tab.
   See [Forms](https://alineacms.com/docs/forms) to set it up.
+- A link can select an option of a form, eg. `/contact?topic=press` for the
+  option `press` of the input with the key `topic`.
 - `createHandler` takes `forms`: the database submissions are kept in, the
   `mailer` of the mails forms send, a bucket for the files visitors upload
   (`files`, made with `formFiles` from `alinea/backend` for S3, R2 or
