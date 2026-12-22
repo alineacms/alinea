@@ -45,11 +45,14 @@ test('batches link entry reads started in the same turn', async () => {
   expect(store.get(childEntry)).toEqual({state: 'loading'})
   await Promise.all(changed)
 
-  expect(resolve).toHaveBeenCalledTimes(2)
+  expect(resolve).toHaveBeenCalledTimes(3)
   expect(resolve.mock.calls[0][0]).toMatchObject({
     id: {in: [parent._id, child._id]}
   })
   expect(resolve.mock.calls[1][0]).toMatchObject({
+    id: {in: [parent._id, child._id]}
+  })
+  expect(resolve.mock.calls[2][0]).toMatchObject({
     parentId: {in: [parent._id, child._id]}
   })
   expect(store.get(parentEntry)).toMatchObject({
@@ -221,6 +224,10 @@ test('loads linked entry summaries in the locale stored on the link', async () =
       path: 'preview-file',
       location: 'preview.jpg',
       extension: '.jpg',
+      size: 2048,
+      width: 640,
+      height: 480,
+      alt: {en: 'English alt', fr: 'Texte alternatif'},
       preview: 'data:image/jpeg;base64,preview'
     }
   })
@@ -262,13 +269,29 @@ test('loads linked entry summaries in the locale stored on the link', async () =
     data: {title: 'English title'}
   })
 
-  const preview = linkEntryAtoms('link-preview-file')
+  const preview = linkEntryAtoms('link-preview-file', 'fr')
   const previewChanged = waitForChange(store, preview)
   expect(store.get(preview)).toEqual({state: 'loading'})
   await previewChanged
   expect(store.get(preview)).toMatchObject({
     state: 'hasData',
-    data: {preview: 'data:image/jpeg;base64,preview'}
+    data: {
+      preview: 'data:image/jpeg;base64,preview',
+      url: '/admin/file/preview-file.jpg',
+      rootLabel: 'Media',
+      file: {
+        name: 'preview-file.jpg',
+        extension: '.jpg',
+        size: 2048,
+        width: 640,
+        height: 480,
+        alt: 'Texte alternatif'
+      }
+    }
+  })
+  expect(store.get(french)).toMatchObject({
+    state: 'hasData',
+    data: {url: '/fr/parent-francais/titre-francais-publie', file: undefined}
   })
 })
 

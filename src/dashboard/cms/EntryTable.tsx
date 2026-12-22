@@ -66,7 +66,8 @@ import {
   Suspense,
   startTransition,
   use,
-  useMemo
+  useMemo,
+  useRef
 } from 'react'
 import css from './EntryTable.module.css'
 
@@ -84,8 +85,10 @@ export interface EntryTableProps {
   type?: Type | Array<Type>
   /**
    * Only list entries matching this filter, like the `filter` of a query,
-   * eg. `{brand: {has: {_entry: entryId}}}` or
-   * `{_referenced: Query.referencedBy({type: Product})}`
+   * eg. `{brand: {has: {_entry: entryId}}}`,
+   * `{_referenced: Query.referencedBy({type: Product})}` or
+   * `{_references: Query.references({id: entryId})}` for the entries
+   * linking to an entry
    */
   filter?: OpenFilter<EntryFilterFields>
   /** Only list entries of this workspace */
@@ -210,9 +213,17 @@ interface EntryTableAtoms {
   requested: PrimitiveAtom<OverviewSort | undefined>
   ready: Atom<Promise<Array<ExplorerItemData>>>
   rows: Atom<Array<ExplorerItemData> | undefined>
+  /**
+   * The rows loaded when the table was created, shown until `rows` has
+   * loaded. The suspended content waits for these instead of reading `ready`
+   * again on every retry: content changes while it loads restart `ready`, so
+   * a retry could keep waiting for the next load and never show the table.
+   */
+  initial: Promise<Array<ExplorerItemData>>
 }
 
 function useEntryTable(props: EntryTableProps): EntryTableState {
+  const store = useStore()
   const config = useAtomValueRaw(configAtom)
   const contextLocale = useLocale()
   const locale = props.locale === undefined ? contextLocale : props.locale
@@ -248,7 +259,12 @@ function useEntryTable(props: EntryTableProps): EntryTableState {
       })),
     sorts: [overview.sort, ...overview.columns.map(c => c.sortBy)]
   })
-  const atoms = useMemo(() => {
+  // Kept in a ref rather than memoized: when the key changes in a transition,
+  // eg. switching the locale, the content suspends and the render is thrown
+  // away, so a memo would make new atoms and load new rows on every retry
+  // and the transition would never finish
+  const cache = useRef<{key: string; atoms: EntryTableAtoms}>(undefined)
+  if (cache.current?.key !== key) {
     const requested = atom<OverviewSort | undefined>(undefined)
     const ready = atom(get =>
       loadEntryTableRows(
@@ -257,9 +273,15 @@ function useEntryTable(props: EntryTableProps): EntryTableState {
         overview
       )
     )
-    return {requested, ready, rows: unwrap(ready, previous => previous)}
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
+    const atoms = {
+      requested,
+      ready,
+      rows: unwrap(ready, previous => previous),
+      initial: store.get(ready)
+    }
+    cache.current = {key, atoms}
+  }
+  const {atoms} = cache.current
   return {config, locale, types, configured, overview, atoms}
 }
 
@@ -269,12 +291,11 @@ interface EntryTableContentProps extends EntryTableProps {
 
 function EntryTableContent(props: EntryTableContentProps) {
   const {config, locale, types, configured, overview, atoms} = props.table
-  const store = useStore()
   const openEntry = useSetAtom(openEntryAtom)
   const requested = useAtomValueRaw(atoms.requested)
   const setRequested = useSetAtom(atoms.requested)
   const loaded = useAtomValueRawSync(atoms.rows)
-  const rows = loaded ?? use(store.get(atoms.ready))
+  const rows = loaded ?? use(atoms.initial)
   const shown = resolveOverviewOptions(
     config,
     props.columns ? {...configured, columns: props.columns} : configured,

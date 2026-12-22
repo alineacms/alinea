@@ -1,12 +1,15 @@
 import {cleanup, fireEvent, render, screen, waitFor} from '#test/react.js'
 import {afterEach, expect, test} from 'bun:test'
 import type {Entry} from '#/core/Entry.js'
+import {Policy} from '#/core/Role.js'
+import {localUser} from '#/core/User.js'
 import {configAtom, localAtom} from '#/dashboard/atoms/core.js'
 import {EntryAtoms} from '#/dashboard/atoms/entry.js'
+import {preloadUserPolicyAtom} from '#/dashboard/atoms/user.js'
 import {atomWithPending} from '#/dashboard/atoms/utils.js'
 import {atom, createStore, Provider} from 'jotai'
 import {cms} from '../fixture/cms.js'
-import {EntrySidebar, entrySidebar} from './EntrySidebar.js'
+import {EntrySidebar, entrySidebar, revisionStatus} from './EntrySidebar.js'
 
 afterEach(cleanup)
 
@@ -88,6 +91,7 @@ test('loads sidebar data only when its tab is selected', async () => {
   localeData.historyState = atomWithPending(localeData.historyReady)
   const store = createStore()
   store.set(configAtom, cms.config)
+  store.set(preloadUserPolicyAtom, localUser, Policy.ALLOW_ALL)
   store.set(localAtom, false)
   let sidebar = await entrySidebar(store.get, entry, localeData)
   expect(sidebar).toBeDefined()
@@ -247,15 +251,18 @@ test('starts loading a browser preview without blocking the sidebar', async () =
     })
     return '/preview'
   })
+  localeData.canShare = atom(async () => false)
   const store = createStore()
   store.set(configAtom, cms.config)
+  store.set(preloadUserPolicyAtom, localUser, Policy.ALLOW_ALL)
   store.set(localAtom, false)
   let sidebar: Awaited<ReturnType<typeof entrySidebar>>
 
   const loading = entrySidebar(store.get, entry, localeData).then(result => {
     sidebar = result
   })
-  await Promise.resolve()
+  // Whether the entry can be shared loads with the page, the url does not
+  await new Promise(resolve => setTimeout(resolve))
 
   expect(previewLoads).toBe(1)
   expect(sidebar!).toBeDefined()
@@ -305,6 +312,7 @@ test('loads previous versions in place when running locally', async () => {
   localeData.historyState = atomWithPending(localeData.historyReady)
   const store = createStore()
   store.set(configAtom, cms.config)
+  store.set(preloadUserPolicyAtom, localUser, Policy.ALLOW_ALL)
   store.set(localAtom, true)
   expect(store.get(entry.previousVersionsOpen)).toBe(true)
   const sidebar = await entrySidebar(store.get, entry, localeData, false)
@@ -366,6 +374,7 @@ test('entries without a preview have no preview tab and open history', async () 
   localeData.historyState = atomWithPending(localeData.historyReady)
   const store = createStore()
   store.set(configAtom, cms.config)
+  store.set(preloadUserPolicyAtom, localUser, Policy.ALLOW_ALL)
   store.set(localAtom, false)
   const sidebar = await entrySidebar(store.get, entry, localeData)
   expect(sidebar?.selectedTab).toBe('history')
@@ -378,4 +387,12 @@ test('entries without a preview have no preview tab and open history', async () 
   expect(
     screen.getByRole('tab', {name: 'History'}).getAttribute('aria-selected')
   ).toBe('true')
+})
+
+test('revision status reads the operation, not the title', () => {
+  expect(revisionStatus('(publish) Draft')).toBe('published')
+  expect(revisionStatus('(unpublish) Page')).toBe('unpublished')
+  expect(revisionStatus('(archive) Page')).toBe('archived')
+  expect(revisionStatus('(update) How to publish')).toBe('none')
+  expect(revisionStatus('Manual commit')).toBe('none')
 })

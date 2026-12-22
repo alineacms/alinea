@@ -1,6 +1,7 @@
 import {Config} from '#/core/Config.js'
-import {Entry, entryStatuses} from '#/core/Entry.js'
+import {Entry, type EntryStatus, entryStatuses} from '#/core/Entry.js'
 import {createRecord} from '#/core/EntryRecord.js'
+import {EntrySchedule, type ScheduleAction} from '#/core/EntrySchedule.js'
 import type {QuerySettings} from '#/core/Graph.js'
 import type {Field} from '#/core/Field.js'
 import {getRoot, getType, hasType} from '#/core/Internal.js'
@@ -39,14 +40,19 @@ import type {
   PublishMutation,
   RemoveFileMutation,
   RemoveMutation,
+  ScheduleMutation,
   UnpublishMutation,
   UpdateMutation,
   UploadFileMutation
 } from '#/core/db/Mutation.js'
 import {EntryConflictError} from '#/core/db/EntryConflictError.js'
-import {EntryUrlConflictError} from '#/core/db/EntryUrlConflictError.js'
+import {aliasUrlsFromData} from '#/core/db/EntryAliases.js'
+import {
+  EntryUrlConflictError,
+  type EntryUrlConflictErrorInfo
+} from '#/core/db/EntryUrlConflictError.js'
 import type {EntryDatabase} from './EntryDatabase.js'
-import {dataWithUrlAlias} from './EntryUrlAliases.js'
+import {dataWithUrlAlias, withoutRedirect} from './EntryUrlAliases.js'
 
 type Op<T> = Omit<T, 'op'>
 
@@ -83,9 +89,17 @@ interface MoveUrlAliasUpdate {
   filePath: string | undefined
 }
 
-// Excludes only the metadata sub-path exprs, which are not entry columns
-const {aliases, createdAt, createdBy, updatedAt, updatedBy, ...EntrySelection} =
-  Entry
+// Excludes the exprs of stored data, which are not entry columns
+const {
+  aliases,
+  createdAt,
+  createdBy,
+  updatedAt,
+  updatedBy,
+  publishAt,
+  unpublishAt,
+  ...EntrySelection
+} = Entry
 
 /**
  * What placing an entry among its siblings reads: their order and paths, plus
@@ -232,6 +246,9 @@ export class EntryTransaction implements AsyncDisposable {
         case 'archive':
           await this.archive(mutation)
           break
+        case 'schedule':
+          await this.schedule(mutation)
+          break
         case 'move':
           await this.move(mutation)
           break
@@ -344,6 +361,7 @@ export class EntryTransaction implements AsyncDisposable {
       this.#policy.assert(Permission.Create, parent)
     }
     assert(typeof data === 'object', 'Invalid data')
+    data = EntrySchedule.strip(data)
     const title = data.title ?? data.path
     assert(typeof title === 'string', 'Missing title')
     let path = slugify(typeof data.path === 'string' ? data.path : title)
@@ -358,8 +376,6 @@ export class EntryTransaction implements AsyncDisposable {
         locale
       })
     if (status !== 'published' && existingPath) path = existingPath
-    if (existingPath && existingPath !== path && status === 'published')
-      await this.#rename(id, locale, path)
 
     if (overwrite && existingMain && this.#isFile(existingMain.type)) {
       const stored = existingMain.data
@@ -416,10 +432,6 @@ export class EntryTransaction implements AsyncDisposable {
           : await this.#siblingIndex(location, 'asc')
       index = generateKeyBetween(previous, next)
     }
-    if (status === 'published') {
-      for (const version of existing.filter(entry => entry.locale === locale))
-        this.#sourceTransaction.remove(version.filePath)
-    }
     const parentDir = await this.#parentDir(
       parentId,
       locale,
@@ -436,11 +448,8 @@ export class EntryTransaction implements AsyncDisposable {
         const typeInstance = config.schema[type]
         assert(typeInstance, `Type not found: ${type}`)
         // Fill in shared fields missing from data without moving its keys
-        const shared = Type.sharedData(typeInstance, from.data) ?? {}
-        const missing = entries(shared).filter(
-          ([key]) => data[key] === undefined
-        )
-        if (missing.length > 0) data = {...data, ...fromEntries(missing)}
+        const shared = Type.sharedData(typeInstance, from.data, data) ?? {}
+        data = withMissing(data, shared)
       }
     }
     // Saving over a version of this locale updates its fields
@@ -457,6 +466,14 @@ export class EntryTransaction implements AsyncDisposable {
           versionStatus: {in: ['published']}
         })
       )
+    // Saving over a version keeps its schedule
+    data = keepSchedule(
+      data,
+      status,
+      existing.find(
+        entry => entry.locale === locale && entry.versionStatus === status
+      )
+    )
     const record = createRecord(
       {
         id,
@@ -470,8 +487,19 @@ export class EntryTransaction implements AsyncDisposable {
       status
     )
     if (fromSeed && data.title === undefined) delete record.title
+    if (status === 'published') {
+      // Publishing replaces the versions of this locale, its children move
+      // along to a new path
+      for (const version of existing.filter(entry => entry.locale === locale))
+        this.#sourceTransaction.remove(version.filePath)
+      if (existingMain && existingMain.path !== path)
+        this.#sourceTransaction.rename(
+          existingMain.childrenDir,
+          paths.join(existingMain.parentDir, path)
+        )
+    }
     this.#addRecord(filePath, record)
-    this.#messages.push(this.#report('create', title))
+    this.#messages.push(this.#report(current ? 'update' : 'create', title))
   }
 
   async update({
@@ -489,8 +517,8 @@ export class EntryTransaction implements AsyncDisposable {
       versionStatus: {in: [status]}
     })
     assert(entry, `Entry not found: ${id}`)
-    const updates = fromEntries(
-      entries(set).map(([key, value]) => [key, value ?? null])
+    const updates = EntrySchedule.strip(
+      fromEntries(entries(set).map(([key, value]) => [key, value ?? null]))
     )
     let data = {...entry.data, ...updates}
     this.#assertUpdate(entry, data)
@@ -547,12 +575,16 @@ export class EntryTransaction implements AsyncDisposable {
     id,
     locale,
     status,
-    base
+    base,
+    scheduled
   }: Op<PublishMutation>): Promise<void> {
     assert(id, 'Publish mutation is missing an id')
     const versions = await this.#versions(id, locale)
     this.#assertBase(versions, locale, base)
-    const entry = versions.find(version => version.versionStatus === status)
+    const entry = withStatus(versions, status)
+    // A schedule cancelled, moved or carried out since it was found due is
+    // left alone, rather than published anyway
+    if (scheduled && !isDue(entry, 'publish')) return
     assert(entry, `Entry not found: ${id}`)
     this.#policy.assert(Permission.Publish, entry)
     const path = await this.#availablePath(
@@ -566,6 +598,7 @@ export class EntryTransaction implements AsyncDisposable {
       }
     )
     const childrenDir = paths.join(entry.parentDir, path)
+    const published = withStatus(versions, 'published')
     const data = await this.#publishedData(
       {
         id,
@@ -577,7 +610,7 @@ export class EntryTransaction implements AsyncDisposable {
         locale,
         data: entry.data
       },
-      versions.find(version => version.versionStatus === 'published')
+      published
     )
     for (const version of versions)
       this.#sourceTransaction.remove(version.filePath)
@@ -585,14 +618,131 @@ export class EntryTransaction implements AsyncDisposable {
       this.#sourceTransaction.rename(entry.childrenDir, childrenDir)
     this.#addRecord(
       `${childrenDir}.json`,
-      createRecord({...entry, path, data}, 'published')
+      createRecord(
+        {...entry, path, data: keepSchedule(data, 'published', published)},
+        'published'
+      )
     )
-    this.#messages.push(this.#report('publish', entry.title))
+    this.#messages.push(
+      this.#report(scheduled ? 'scheduled publish' : 'publish', entry.title)
+    )
   }
 
-  async unpublish({id, locale}: Op<UnpublishMutation>): Promise<void> {
+  async unpublish({
+    id,
+    locale,
+    scheduled
+  }: Op<UnpublishMutation>): Promise<void> {
     assert(id, 'Unpublish mutation is missing an id')
-    await this.#changeMainStatus(id, locale, 'draft', Permission.Publish)
+    if (scheduled) {
+      const versions = await this.#versions(id, locale)
+      const published = withStatus(versions, 'published')
+      if (!published || !isDue(published, 'unpublish')) return
+      const draft = withStatus(versions, 'draft')
+      // Nobody is there to see a draft go when it happens on schedule: keep
+      // it, without a publish that would undo the unpublish
+      if (draft) {
+        this.#policy.assert(Permission.Publish, published)
+        for (const version of versions)
+          if (version !== draft)
+            this.#sourceTransaction.remove(version.filePath)
+        const data = EntrySchedule.strip(draft.data)
+        if (data !== draft.data)
+          this.#addRecord(
+            draft.filePath,
+            createRecord({...draft, data}, 'draft')
+          )
+        this.#messages.push(this.#report('scheduled unpublish', draft.title))
+        return
+      }
+    }
+    await this.#changeMainStatus(
+      id,
+      locale,
+      'draft',
+      Permission.Publish,
+      scheduled
+    )
+  }
+
+  /**
+   * Set or clear when the draft is published or the published version is
+   * unpublished. Publishing must come before unpublishing.
+   */
+  async schedule({
+    id,
+    locale,
+    action,
+    at,
+    by,
+    error
+  }: Op<ScheduleMutation>): Promise<void> {
+    assert(id, 'Schedule mutation is missing an id')
+    const versions = await this.#versions(id, locale)
+    const entry = withStatus(versions, EntrySchedule.versionStatus[action])
+    const key = EntrySchedule.keys[action]
+    if (error !== undefined) {
+      // Record why carrying out the schedule failed, on the schedule itself
+      // so editors see it. Left alone when the schedule changed meanwhile or
+      // already shows this error.
+      const current = entry && EntrySchedule.read(entry.data, action)
+      if (!entry || !current || current.at !== at || current.error === error)
+        return
+      const data = {...entry.data, [key]: {...current, error}}
+      this.#addRecord(
+        entry.filePath,
+        createRecord({...entry, data}, entry.versionStatus)
+      )
+      this.#messages.push(
+        this.#report(`scheduled ${action} failed`, entry.title)
+      )
+      return
+    }
+    // Clearing stays possible with scheduling off, so a schedule left behind
+    // does not run as soon as it is turned on again
+    assert(
+      at === null || this.#workingDatabase.config.enableScheduling,
+      'Scheduled publishing is not enabled, see Config.enableScheduling'
+    )
+    assert(
+      entry,
+      action === 'publish'
+        ? `Entry has no draft to publish: ${id}`
+        : `Entry is not published: ${id}`
+    )
+    this.#policy.assert(Permission.Publish, entry)
+    const {[key]: _, ...data} = entry.data
+    if (at !== null) {
+      const time = Date.parse(at)
+      assert(!Number.isNaN(time), `Invalid schedule time: ${at}`)
+      assert(time > Date.now(), 'A schedule must be in the future')
+      const otherAction = action === 'publish' ? 'unpublish' : 'publish'
+      const other = withStatus(
+        versions,
+        EntrySchedule.versionStatus[otherAction]
+      )
+      const otherSchedule = other && EntrySchedule.read(other.data, otherAction)
+      if (otherSchedule) {
+        const otherTime = Date.parse(otherSchedule.at)
+        assert(
+          action === 'publish' ? time < otherTime : time > otherTime,
+          action === 'publish'
+            ? 'Publishing must be scheduled before unpublishing'
+            : 'Unpublishing must be scheduled after publishing'
+        )
+      }
+      const iso = new Date(time).toISOString()
+      data[key] = by
+        ? {at: iso, by: {name: by.name, email: by.email}}
+        : {at: iso}
+    }
+    this.#addRecord(
+      entry.filePath,
+      createRecord({...entry, data}, entry.versionStatus)
+    )
+    this.#messages.push(
+      this.#report(at === null ? 'unschedule' : 'schedule', entry.title)
+    )
   }
 
   async archive({id, locale}: Op<ArchiveMutation>): Promise<void> {
@@ -604,7 +754,8 @@ export class EntryTransaction implements AsyncDisposable {
     id: string,
     locale: string | null,
     status: 'draft' | 'archived',
-    permission: Permission
+    permission: Permission,
+    scheduled = false
   ): Promise<void> {
     const versions = await this.#versions(id, locale)
     const main = versions.find(entry => entry.main)
@@ -613,12 +764,18 @@ export class EntryTransaction implements AsyncDisposable {
     for (const version of versions) {
       if (version !== main) this.#sourceTransaction.remove(version.filePath)
     }
-    this.#sourceTransaction.rename(
-      main.filePath,
-      entryVersionFile(main.childrenDir, status)
-    )
+    const filePath = entryVersionFile(main.childrenDir, status)
+    // A schedule belongs to the status it was set on
+    const data = EntrySchedule.strip(main.data)
+    if (data === main.data) {
+      this.#sourceTransaction.rename(main.filePath, filePath)
+    } else {
+      this.#sourceTransaction.remove(main.filePath)
+      this.#addRecord(filePath, createRecord({...main, data}, status))
+    }
+    const op = status === 'draft' ? 'unpublish' : 'archive'
     this.#messages.push(
-      this.#report(status === 'draft' ? 'unpublish' : 'archive', main.title)
+      this.#report(scheduled ? `scheduled ${op}` : op, main.title)
     )
   }
 
@@ -964,22 +1121,107 @@ export class EntryTransaction implements AsyncDisposable {
     const scope = this.#isFile(candidate.type)
       ? {}
       : {workspace: candidate.workspace, root: candidate.root}
-    const existing = await this.#workingDatabase.first({
-      ...scope,
-      url,
-      select: {
-        id: Entry.id,
-        workspace: Entry.workspace,
-        root: Entry.root
-      }
-    })
-    if (existing && existing.id !== candidate.id)
-      throw new EntryUrlConflictError({
-        url,
-        entryId: existing.id,
-        workspace: existing.workspace,
-        root: existing.root
+    const select = {
+      id: Entry.id,
+      locale: Entry.locale,
+      workspace: Entry.workspace,
+      root: Entry.root
+    }
+    const conflict = (
+      found: {
+        id: string
+        locale: string | null
+        workspace: string
+        root: string
+      },
+      conflictUrl: string,
+      alias?: EntryUrlConflictErrorInfo['alias']
+    ) =>
+      new EntryUrlConflictError({
+        url: conflictUrl,
+        entryId: found.id,
+        workspace: found.workspace,
+        root: found.root,
+        ...(found.id === candidate.id ? {locale: found.locale} : undefined),
+        ...(alias ? {alias} : undefined)
       })
+    // Translations share their id and may share their url, eg. when every
+    // language is served from its own domain
+    const sameUrl = (
+      await this.#workingDatabase.find({...scope, url, select})
+    ).find(entry => entry.id !== candidate.id)
+    if (sameUrl) throw conflict(sameUrl, url)
+    if (candidate.locale === null) return
+    const translations = (
+      await this.#workingDatabase.find({
+        ...scope,
+        id: candidate.id,
+        select: {...select, url: Entry.url, aliases: Entry.aliases}
+      })
+    ).filter(entry => entry.locale !== candidate.locale)
+    if (translations.length === 0) return
+    const aliasUrls = aliasUrlsFromData(candidate.data)
+    for (const translation of translations) {
+      // Without the locale in the url, the languages don't share a set of urls
+      // and the same url or alias in two of them is fine
+      if (!(await this.#urlHasLocale(candidate, translation.locale))) continue
+      const translationAliases = (translation.aliases ?? []).map(
+        alias => alias.url
+      )
+      if (translationAliases.includes(url))
+        throw conflict(translation, url, 'existing')
+      const ofUrl = aliasUrls.find(alias => alias === translation.url)
+      if (ofUrl) throw conflict(translation, ofUrl, 'candidate')
+      const shared = aliasUrls.find(alias => translationAliases.includes(alias))
+      if (shared) {
+        // Name the language the old url doesn't belong to, which is the one
+        // it was copied into: the one whose url has less in common with it
+        const own = commonPrefixLength(shared, url)
+        const other = commonPrefixLength(shared, translation.url)
+        throw conflict(
+          translation,
+          shared,
+          own > other ? 'existing' : own < other ? 'candidate' : 'shared'
+        )
+      }
+    }
+  }
+
+  /**
+   * Archiving or deleting a page can redirect its url to another page, marked
+   * with its id. Publishing it again takes its url back.
+   */
+  async #releaseRedirects(candidate: UrlCandidate): Promise<void> {
+    if (this.#isFile(candidate.type)) return
+    const url = await this.#resolvedUrl(candidate)
+    const holders = await this.#findEntries({
+      workspace: candidate.workspace,
+      alias: url,
+      id: {isNot: candidate.id}
+    })
+    for (const holder of holders) {
+      const data = withoutRedirect(holder.data, url, candidate.id)
+      if (data === holder.data) continue
+      this.#addRecord(
+        holder.filePath,
+        createRecord({...holder, data}, holder.versionStatus)
+      )
+    }
+  }
+
+  async #urlHasLocale(
+    candidate: UrlCandidate,
+    otherLocale: string | null
+  ): Promise<boolean> {
+    if (candidate.url !== undefined) return true
+    const parentPaths =
+      candidate.parentPaths ??
+      (await this.#parentPaths(candidate.parentId, candidate.locale))
+    const [own, other] = await Promise.all([
+      this.#resolvedUrl({...candidate, parentPaths}),
+      this.#resolvedUrl({...candidate, parentPaths, locale: otherLocale})
+    ])
+    return own !== other
   }
 
   async #resolvedUrl(candidate: UrlCandidate): Promise<string> {
@@ -1037,17 +1279,21 @@ export class EntryTransaction implements AsyncDisposable {
   }
 
   /**
-   * Carry over the previous URL as an alias, share translated fields and
-   * guard URL uniqueness for an entry that is about to be published.
+   * Carry over the previous URL as an alias, release its redirects, share
+   * translated fields and guard URL uniqueness for an entry that is about to
+   * be published.
    */
   async #publishedData(
     candidate: UrlCandidate,
     previous: Entry | undefined,
-    shareFields = true
+    moving = false
   ): Promise<Record<string, unknown>> {
     const data = await this.#dataWithPreviousUrlAlias(candidate, previous)
     const {locale} = candidate
-    if (shareFields && locale !== null)
+    // Moved descendants are written from the data they had, which would put
+    // a released alias back
+    if (!moving) await this.#releaseRedirects(candidate)
+    if (!moving && locale !== null)
       await this.#persistSharedFields(
         candidate.id,
         locale,
@@ -1106,12 +1352,14 @@ export class EntryTransaction implements AsyncDisposable {
   ): Promise<void> {
     const typeInstance = this.#workingDatabase.config.schema[type]
     assert(typeInstance, `Type not found: ${type}`)
-    const shared = Type.sharedData(typeInstance, data)
-    if (!shared) return
+    if (!Type.sharedData(typeInstance, data)) return
     const translations = (await this.#versions(id)).filter(
       entry => entry.locale !== locale
     )
     for (const translation of translations) {
+      // Each language keeps what its fields do not share, eg. the texts of
+      // a shared form
+      const shared = Type.sharedData(typeInstance, data, translation.data)!
       // Leave translations alone unless a shared value actually changed
       const changed = entries(shared).some(
         ([key, value]) =>
@@ -1171,7 +1419,7 @@ export class EntryTransaction implements AsyncDisposable {
           data: entry.data
         },
         entry,
-        false
+        true
       )
       updates.push({
         entry,
@@ -1337,4 +1585,63 @@ export class EntryTransaction implements AsyncDisposable {
   #assertOpen(): void {
     if (this.#closed) throw new Error('EntryTransaction is closed')
   }
+}
+
+function withStatus<T extends Entry>(
+  versions: Array<T>,
+  status: EntryStatus
+): T | undefined {
+  return versions.find(version => version.versionStatus === status)
+}
+
+/** Whether a version has a schedule for the action whose time has come */
+function isDue(version: Entry | undefined, action: ScheduleAction): boolean {
+  const schedule = version && EntrySchedule.read(version.data, action)
+  return Boolean(schedule && EntrySchedule.isDue(schedule))
+}
+
+/**
+ * Data without a schedule set by the editor, with the schedule the version it
+ * replaces has for its status
+ */
+function keepSchedule(
+  data: Record<string, unknown>,
+  status: EntryStatus,
+  replaced: Entry | undefined
+): Record<string, unknown> {
+  const result = EntrySchedule.strip(data)
+  if (!replaced || status === 'archived') return result
+  const key = EntrySchedule.keys[status === 'draft' ? 'publish' : 'unpublish']
+  const schedule = replaced.data[key]
+  return schedule === undefined ? result : {...result, [key]: schedule}
+}
+
+function commonPrefixLength(a: string, b: string): number {
+  let length = 0
+  while (length < a.length && a[length] === b[length]) length++
+  return length
+}
+
+/**
+ * `data` with the values of `shared` it is missing, also inside an object
+ * that holds shared fields, without moving the keys it has
+ */
+function withMissing(
+  data: Record<string, unknown>,
+  shared: Record<string, unknown>
+): Record<string, unknown> {
+  let result = data
+  for (const [key, value] of entries(shared)) {
+    const own = data[key]
+    const next =
+      own === undefined
+        ? value
+        : isRecord(own) && isRecord(value)
+          ? withMissing(own, value)
+          : own
+    if (next === own) continue
+    if (result === data) result = {...data}
+    result[key] = next
+  }
+  return result
 }

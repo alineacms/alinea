@@ -1,6 +1,8 @@
 import {expect, type MountResult, test} from '@playwright/experimental-ct-react'
+import type {Page} from 'playwright'
 import {
   Collapsed,
+  Compact,
   Example,
   Inline,
   MinMax,
@@ -387,6 +389,59 @@ test('copies and pastes rows', async ({mount, page}) => {
   expect((await rowNames(sections)).at(-1)).toBe(`Hero item ${count + 1}`)
 })
 
+const copyKey = '@alinea/copypaste'
+
+async function storeCopy(page: Page, expiresAt: number) {
+  await page.evaluate(
+    ([key, value]) => localStorage.setItem(key, value),
+    [
+      copyKey,
+      JSON.stringify({
+        row: {_id: 'copied', _type: 'hero', _index: 'a0', heading: 'Copied'},
+        expiresAt
+      })
+    ]
+  )
+}
+
+test('keeps a copied row for a day', async ({mount, page}) => {
+  await mount(<Example />)
+  const sections = page.getByRole('list', {name: 'Sections'})
+  await sections.getByRole('button', {name: 'Hero settings'}).first().click()
+  const sheet = page.getByRole('dialog', {name: 'Hero'})
+  await sheet.getByRole('button', {name: 'Copy'}).click()
+  const stored = await page.evaluate(
+    key => JSON.parse(localStorage.getItem(key) ?? 'null'),
+    copyKey
+  )
+  const day = 24 * 60 * 60 * 1000
+  expect(stored.row._type).toBe('hero')
+  expect(stored.expiresAt - Date.now()).toBeGreaterThan(day - 60_000)
+  expect(stored.expiresAt - Date.now()).toBeLessThanOrEqual(day)
+})
+
+test('pastes a row copied earlier until it expires', async ({mount, page}) => {
+  await storeCopy(page, Date.now() + 60_000)
+  await mount(<Example />)
+  const sections = page.getByRole('list', {name: 'Sections'})
+  await expect(
+    sections.getByRole('button', {name: 'Paste Hero'}).last()
+  ).toBeVisible()
+})
+
+test('ignores and clears an expired copy', async ({mount, page}) => {
+  await storeCopy(page, Date.now() - 1)
+  await mount(<Example />)
+  const sections = page.getByRole('list', {name: 'Sections'})
+  await expect(sections.getByRole('listitem').first()).toBeVisible()
+  await expect(sections.getByRole('button', {name: 'Paste Hero'})).toHaveCount(
+    0
+  )
+  await expect
+    .poll(() => page.evaluate(key => localStorage.getItem(key), copyKey))
+    .toBeNull()
+})
+
 test('pastes a row into a list holding its type under another key', async ({
   mount,
   page
@@ -474,4 +529,54 @@ test('edits the tabs of a row in its sheet', async ({mount, page}) => {
   await page.keyboard.press('Escape')
   await hero.getByRole('button', {name: 'Hero settings'}).click()
   await expect(background).toHaveValue('Blue')
+})
+
+test('compact rows add on Enter and leave on Backspace', async ({
+  mount,
+  page
+}) => {
+  await mount(<Compact />)
+  const sizes = page.getByRole('list', {name: 'Sizes'})
+  const labels = () =>
+    sizes
+      .getByRole('textbox', {name: 'Label'})
+      .evaluateAll(inputs =>
+        inputs.map(input => (input as HTMLInputElement).value)
+      )
+  // Fields show without their label, side by side
+  await expect(page.getByText('Label', {exact: true})).toHaveCount(0)
+  const first = sizes.getByRole('listitem', {name: 'Size item 1'})
+  await first.getByRole('textbox', {name: 'Code'}).press('Enter')
+  const added = sizes.getByRole('listitem', {name: 'Size item 2'})
+  await expect(added.getByRole('textbox', {name: 'Label'})).toBeFocused()
+  await expect.poll(labels).toEqual(['Small', '', 'Medium', 'Large'])
+  await page.keyboard.press('Backspace')
+  await expect.poll(labels).toEqual(['Small', 'Medium', 'Large'])
+  // The caret lands at the end of the row above
+  await expect(first.getByRole('textbox', {name: 'Label'})).toBeFocused()
+  await page.keyboard.press('Backspace')
+  await expect(first.getByRole('textbox', {name: 'Label'})).toHaveValue('Smal')
+})
+
+test('compact rows move by their handle and open their tabs', async ({
+  mount,
+  page
+}) => {
+  await mount(<Compact />)
+  const sizes = page.getByRole('list', {name: 'Sizes'})
+  await sizes
+    .getByRole('button', {name: 'Move Size item 3', exact: true})
+    .press('Alt+ArrowUp')
+  await expect(
+    sizes.getByRole('listitem', {name: 'Size item 2'}).getByRole('textbox', {
+      name: 'Label'
+    })
+  ).toHaveValue('Large')
+  await sizes
+    .getByRole('listitem', {name: 'Size item 1'})
+    .getByRole('button', {name: 'Size settings'})
+    .click()
+  const sheet = page.getByRole('dialog', {name: 'Small'})
+  await expect(sheet.getByRole('textbox', {name: 'In stock'})).toBeVisible()
+  await expect(sheet.getByRole('textbox', {name: 'Anchor'})).toHaveCount(0)
 })

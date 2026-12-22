@@ -26,6 +26,7 @@ import {entries, fromEntries, keys} from '../util/Objects.js'
 import {basename, extname} from '../util/Paths.js'
 import {slugify} from '../util/Slugs.js'
 import {Workspace} from '../Workspace.js'
+import type {ScheduleAction} from '../EntrySchedule.js'
 import type {Mutation} from './Mutation.js'
 import type {WriteableGraph} from './WriteableGraph.js'
 
@@ -240,6 +241,39 @@ export class UnpublishOperation extends Operation {
   }
 }
 
+export interface ScheduleQuery {
+  id: string
+  locale?: string | null
+  /** Publish the draft, or unpublish the published version */
+  action: ScheduleAction
+  /** When, as a Date or ISO string, null clears the schedule */
+  at: Date | string | null
+  /** Who schedules it, the handler records the user who commits */
+  user?: User | null
+}
+
+export class ScheduleOperation extends Operation {
+  constructor(query: ScheduleQuery) {
+    super((): Array<Mutation> => {
+      const {id, action, at, user} = query
+      const by =
+        user?.name && user.email
+          ? {name: user.name, email: user.email}
+          : undefined
+      return [
+        {
+          op: 'schedule',
+          id,
+          locale: query.locale ?? null,
+          action,
+          at: at === null ? null : new Date(at).toISOString(),
+          ...(by ? {by} : {})
+        }
+      ]
+    })
+  }
+}
+
 export interface ArchiveQuery {
   id: string
   locale?: string | null
@@ -353,7 +387,9 @@ export class UploadOperation extends Operation {
       const originalExtension = extname(fileName)
       const title = basename(fileName, originalExtension)
       const extension = originalExtension.toLowerCase()
-      const path = slugify(title)
+      // A file named only of punctuation slugifies to nothing, and a media
+      // file needs a path
+      const path = slugify(title) || 'file'
       const uploadLocation = MediaLocation.storagePath(
         db.config,
         workspace,
@@ -408,9 +444,15 @@ export class UploadOperation extends Operation {
           // A replaced file keeps the fields stored with it, see overwrite
           query.replaceId
             ? uploaded
-            : Type.withInitialValue(fileType, uploaded, {
-                fieldI18n: Config.fieldI18n(db.config, workspace, root)
-              }),
+            : // The entry takes the path of the file, which falls back to
+              // file where the title slugifies to nothing
+              Type.withInitialValue(
+                fileType,
+                {...uploaded, path},
+                {
+                  fieldI18n: Config.fieldI18n(db.config, workspace, root)
+                }
+              ),
           {
             action: query.replaceId ? 'update' : 'create',
             user: query.user,

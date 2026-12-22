@@ -193,3 +193,33 @@ test('keeps the preview mounted while its URL refreshes', async ({
   await page.waitForTimeout(600)
   await expect(iframe).toHaveCount(1)
 })
+
+test('forgets the metadata of a page once its preview is gone', async ({
+  mount,
+  page
+}) => {
+  await page.route('**/preview-frame*', route => {
+    const title = new URL(route.request().url()).search ? '' : 'First page'
+    return route.fulfill({
+      contentType: 'text/html',
+      body: title
+        ? `<script>
+            parent.postMessage({action: '[alinea-meta]', title: '${title}'}, '*')
+          </script>`
+        : ''
+    })
+  })
+  const url = '/preview-frame'
+  const component = await mount(<EntrySidebarPreviewStory previewUrl={url} />)
+  const title = page.getByRole('status')
+  await expect(title).toHaveText('First page')
+  // The page of another entry, which has no metadata
+  await component.update(
+    <EntrySidebarPreviewStory previewUrl={`${url}?second`} />
+  )
+  await expect(title).toHaveText('No metadata')
+  await component.update(<EntrySidebarPreviewStory previewUrl={url} />)
+  await expect(title).toHaveText('First page')
+  await component.update(<EntrySidebarPreviewStory previewUrl={url} closed />)
+  await expect(title).toHaveText('No metadata')
+})

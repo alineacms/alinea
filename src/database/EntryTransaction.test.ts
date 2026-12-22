@@ -52,6 +52,9 @@ const documentCms = createCMS({
       roots: {
         pages: Config.root('Pages', {
           contains: ['DocumentPage']
+        }),
+        docs: Config.root('Docs', {
+          contains: ['DocumentPage']
         })
       }
     })
@@ -163,6 +166,26 @@ async function createDocumentDb() {
   await db.sync()
   return db
 }
+
+test('saving an existing entry records an update', async () => {
+  const db = await createDb()
+  const save = (id: string, title: string) =>
+    db.request([
+      {
+        op: 'create',
+        id,
+        type: 'Page',
+        locale: null,
+        workspace: 'main',
+        root: 'pages',
+        status: 'draft',
+        overwrite: true,
+        data: {title, path: title.toLowerCase()}
+      }
+    ])
+  test.equal((await save('one', 'One')).description, '(update) One')
+  test.equal((await save('two', 'Two')).description, '(create) Two')
+})
 
 test('assigns distinct order indexes to entries created in one batch', async () => {
   const db = await createEmptyDb()
@@ -312,7 +335,7 @@ function aliasUrls(value: unknown): Array<string> {
   })
 }
 
-test('url aliases are never checked for uniqueness', async () => {
+test('url aliases are not checked for uniqueness across entries', async () => {
   const db = await createDb()
   const page = (
     root: string,
@@ -685,21 +708,236 @@ test('creates a translation in the root of its other locales', async () => {
   test.equal(translation, {workspace: 'international', root: 'articles'})
 })
 
-async function createRedirectDb() {
+test('publishing a translation under a new path leaves no draft behind', async () => {
+  const db = await EntryStore.memory(localizedCms.config, new MemorySource())
+  await db.sync()
+  const create = (
+    id: string,
+    locale: string,
+    status: 'draft' | 'published',
+    title: string,
+    parentId?: string
+  ) =>
+    db.mutate([
+      {
+        op: 'create',
+        id,
+        type: 'Page',
+        locale,
+        workspace: 'international',
+        root: 'articles',
+        parentId,
+        status,
+        overwrite: true,
+        data: {title, path: title.toLowerCase()}
+      }
+    ])
+  const nl = () =>
+    db.find({
+      id: 'article',
+      locale: 'nl',
+      status: 'all',
+      select: {status: Entry.status, title: Entry.title, path: Entry.path}
+    })
+  await create('article', 'en', 'published', 'Article')
+  // The translation starts as a copy of the source language, under its path
+  await create('article', 'nl', 'draft', 'Article')
+  await create('article', 'nl', 'published', 'Artikel')
+  test.equal(await nl(), [
+    {status: 'published', title: 'Artikel', path: 'artikel'}
+  ])
+  // A draft next to a published version with children
+  await create('child', 'nl', 'published', 'Child', 'article')
+  await create('article', 'nl', 'draft', 'Artikel')
+  await create('article', 'nl', 'published', 'Nieuw')
+  test.equal(await nl(), [{status: 'published', title: 'Nieuw', path: 'nieuw'}])
+  const child = await db.first({
+    id: 'child',
+    locale: 'nl',
+    status: 'all',
+    select: {filePath: Entry.filePath, parentId: Entry.parentId}
+  })
+  test.equal(child, {
+    filePath: 'international/articles/nl/nieuw/child.json',
+    parentId: 'article'
+  })
+})
+
+const localizedDocumentCms = createCMS({
+  schema: {DocumentPage},
+  workspaces: {
+    main: Config.workspace('Main', {
+      source: 'content',
+      roots: {
+        articles: Config.root('Articles', {
+          contains: ['DocumentPage'],
+          i18n: {locales: ['en', 'nl']}
+        })
+      }
+    })
+  }
+})
+
+async function createTranslatedDb(nlAliases: Array<string>) {
+  const db = await EntryStore.memory(
+    localizedDocumentCms.config,
+    new MemorySource()
+  )
+  await db.sync()
+  await db.mutate([
+    {
+      op: 'create',
+      id: 'article',
+      type: 'DocumentPage',
+      locale: 'nl',
+      root: 'articles',
+      status: 'published',
+      data: pageData('Artikel', 'artikel', nlAliases)
+    }
+  ])
+  const translate = (enAliases: Array<string>, path = 'article') =>
+    db.mutate([
+      {
+        op: 'create',
+        id: 'article',
+        type: 'DocumentPage',
+        locale: 'en',
+        status: 'published',
+        data: pageData('Article', path, enAliases)
+      }
+    ])
+  return {db, translate}
+}
+
+test('blocks a URL alias that another language of the entry also has', async () => {
+  const {translate} = await createTranslatedDb(['/nl/oud-artikel'])
+  await test.throws(
+    () => translate(['/nl/oud-artikel']),
+    'URL "/nl/oud-artikel" is already defined by the nl translation of this entry. Remove the URL alias "/nl/oud-artikel" from this translation.'
+  )
+})
+
+test('blocks a URL alias that is the url of another language of the entry', async () => {
+  const {translate} = await createTranslatedDb([])
+  await test.throws(
+    () => translate(['/nl/artikel']),
+    'Remove the URL alias "/nl/artikel" from this translation.'
+  )
+})
+
+test('blocks a url that is an alias of another language of the entry', async () => {
+  const {translate} = await createTranslatedDb(['/en/article'])
+  await test.throws(
+    () => translate([]),
+    'URL "/en/article" is already defined by the nl translation of this entry. Remove the URL alias "/en/article" from the nl translation of this entry.'
+  )
+})
+
+test('translations keep URL aliases of their own', async () => {
+  const {db, translate} = await createTranslatedDb(['/nl/oud-artikel'])
+  await translate(['/en/old-article'])
+  const aliases = await db.get({
+    id: 'article',
+    locale: 'en',
+    select: Entry.aliases
+  })
+  test.equal(aliasUrls(aliases), ['/en/old-article'])
+})
+
+test('translations with URL aliases of their own publish again', async () => {
+  const {db, translate} = await createTranslatedDb(['/nl/oud-artikel'])
+  await translate(['/en/old-article'])
+  for (const [locale, data] of [
+    ['nl', pageData('Artikel', 'artikel', ['/nl/oud-artikel'])],
+    ['en', pageData('Article', 'article', ['/en/old-article'])]
+  ] as const)
+    await db.mutate([
+      {op: 'update', id: 'article', locale, status: 'published', set: data}
+    ])
+})
+
+test('names the language an alias was copied into when publishing the one it belongs to', async () => {
+  // Content from before translations stopped copying aliases: the nl alias
+  // is in the en translation too
+  const {db, translate} = await createTranslatedDb([])
+  await translate(['/nl/oud-artikel'])
+  await test.throws(
+    () =>
+      db.mutate([
+        {
+          op: 'update',
+          id: 'article',
+          locale: 'nl',
+          status: 'published',
+          set: pageData('Artikel', 'artikel', ['/nl/oud-artikel'])
+        }
+      ]),
+    'Remove the URL alias "/nl/oud-artikel" from the en translation of this entry.'
+  )
+})
+
+const DomainPage = Config.document('Domain page', {
+  // Every language is served from its own domain
+  entryUrl: ({parentPaths, path}) =>
+    `/${parentPaths
+      .concat(path)
+      .filter(segment => segment !== 'index')
+      .join('/')}`,
+  fields: {}
+})
+
+test('translations share urls and aliases when the url has no locale', async () => {
+  const domainCms = createCMS({
+    schema: {DomainPage},
+    workspaces: {
+      main: Config.workspace('Main', {
+        source: 'content',
+        roots: {
+          pages: Config.root('Pages', {
+            contains: ['DomainPage'],
+            i18n: {locales: ['en', 'nl']}
+          })
+        }
+      })
+    }
+  })
+  const db = await EntryStore.memory(domainCms.config, new MemorySource())
+  await db.sync()
+  for (const locale of ['nl', 'en'])
+    await db.mutate([
+      {
+        op: 'create',
+        id: 'home',
+        type: 'DomainPage',
+        locale,
+        root: 'pages',
+        status: 'published',
+        data: pageData('Home', 'index', ['/welcome'])
+      }
+    ])
+  const urls = await db.find({
+    id: 'home',
+    select: Entry.url,
+    orderBy: {asc: Entry.locale}
+  })
+  test.equal(urls, ['/', '/'])
+})
+
+async function createRedirectDb(targetRoot = 'pages') {
   const db = await createDocumentDb()
-  for (const [id, title] of [
-    ['one', 'One'],
-    ['two', 'Two']
+  for (const [id, title, root] of [
+    ['one', 'One', 'pages'],
+    ['two', 'Two', targetRoot]
   ])
     await db.create({
       type: DocumentPage,
       id,
-      root: 'pages',
+      root,
       status: 'published',
       set: {title, path: id}
     })
   const metadata = await db.get({id: 'two', select: Entry.data})
-  const redirect = (url: string) => ({
+  const redirect = (url: string, removed?: string) => ({
     op: 'update' as const,
     id: 'two',
     locale: null,
@@ -708,7 +946,7 @@ async function createRedirectDb() {
       metadata: {
         ...metadata.metadata,
         aliases: Edit.list(DocumentPage.metadata.aliases)
-          .add('alias', {url})
+          .add('alias', removed ? {url, removed} : {url})
           .value()
       }
     }
@@ -726,6 +964,55 @@ test('an alias takes the url of an entry archived in the same commit', async () 
   const restored = await db.first({url: '/one', select: Entry.id})
   test.is(restored, 'one')
   test.is(await db.first({alias: '/one', select: Entry.id}), 'two')
+})
+
+test('publishing an archived entry removes the redirect its archive left', async () => {
+  for (const root of ['pages', 'docs']) {
+    const {db, redirect} = await createRedirectDb(root)
+    await db.mutate([
+      {op: 'archive', id: 'one', locale: null},
+      redirect('/one', 'one')
+    ])
+    await db.publish({id: 'one', locale: null, status: 'archived'})
+    test.is(await db.first({url: '/one', select: Entry.id}), 'one')
+    test.is(await db.first({alias: '/one', select: Entry.id}), null)
+  }
+})
+
+test('another page at the url keeps the redirect', async () => {
+  const {db, redirect} = await createRedirectDb()
+  await db.mutate([
+    {op: 'remove', id: 'one', locale: null},
+    redirect('/one', 'one')
+  ])
+  await db.create({
+    type: DocumentPage,
+    id: 'three',
+    root: 'pages',
+    status: 'published',
+    set: {title: 'Three', path: 'one'}
+  })
+  test.is(await db.first({url: '/one', select: Entry.id}), 'three')
+  test.is(await db.first({alias: '/one', select: Entry.id}), 'two')
+})
+
+test('a new page can take the url a renamed page left', async () => {
+  const db = await createDocumentDb()
+  const news = await db.create({
+    type: DocumentPage,
+    root: 'pages',
+    status: 'published',
+    set: {title: 'News', path: 'news'}
+  })
+  await db.update({id: news._id, status: 'published', set: {path: 'blog'}})
+  await db.create({
+    type: DocumentPage,
+    root: 'pages',
+    status: 'published',
+    set: {title: 'Latest', path: 'news'}
+  })
+  test.is(await db.first({alias: '/news', select: Entry.id}), news._id)
+  test.is(await db.first({url: '/news', select: Entry.title}), 'Latest')
 })
 
 test('an alias takes the url of an entry deleted in the same commit', async () => {

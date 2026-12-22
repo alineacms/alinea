@@ -40,7 +40,7 @@ interface LocaleLabelProps {
   locale: string
 }
 
-function localeDisplay(locale: string): LocaleDisplay {
+export function localeDisplay(locale: string): LocaleDisplay {
   let parsed: Intl.Locale
   try {
     parsed = new Intl.Locale(locale)
@@ -59,7 +59,7 @@ function localeDisplay(locale: string): LocaleDisplay {
   return {code, name, textValue: `${code} ${name}`}
 }
 
-function LocaleLabel({locale}: LocaleLabelProps) {
+export function LocaleLabel({locale}: LocaleLabelProps) {
   const display = localeDisplay(locale)
   if (!display.code)
     return <span className={styles.LocaleMenu.label()}>{display.name}</span>

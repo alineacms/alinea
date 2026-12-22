@@ -34,6 +34,7 @@ import {
   entrySidebarTabAtom
 } from '#/dashboard/atoms/dashboard.js'
 import type {EntryAtoms, EntryLocaleAtoms} from '#/dashboard/atoms/entry.js'
+import {policyAtom} from '#/dashboard/atoms/user.js'
 import {hasAuditMetadata, type Metadata} from '#/field/metadata.js'
 import {styler} from '@alinea/styler'
 import {
@@ -47,6 +48,7 @@ import {
 import {type ComponentType, type ReactNode} from 'react'
 import {
   IcOutlineDrafts,
+  IcRoundSchedule,
   IcRoundArchive,
   IcRoundEdit,
   IcRoundHistory,
@@ -67,6 +69,8 @@ export interface EntrySidebarProps {
   previousVersionsOpen: boolean
   /** The entry a preview component renders, loaded with the page */
   previewEntry?: Entry
+  /** The preview shows if the draft is shared, its share loaded with the page */
+  canShare?: boolean
   onOpenChange?: (isOpen: boolean) => void
 }
 
@@ -88,11 +92,14 @@ export async function entrySidebar(
     selectedTab === 'history' ? get(entry.previousVersionsOpen) : false
   if (!isOpen) return {entry, localeData, selectedTab, previousVersionsOpen}
   let previewEntry: Entry | undefined
+  let canShare = false
   switch (selectedTab) {
     case 'preview': {
       const preview = get(entry.preview)
       if (preview === true) void get(localeData.previewUrlReady)
       else if (preview) previewEntry = await get(localeData.previewEntryReady)
+      canShare = await get(localeData.canShare)
+      if (canShare) await get(localeData.shareReady)
       break
     }
     case 'history':
@@ -106,7 +113,14 @@ export async function entrySidebar(
       await get(entry.incomingReferencesReady)
       break
   }
-  return {entry, localeData, selectedTab, previousVersionsOpen, previewEntry}
+  return {
+    entry,
+    localeData,
+    selectedTab,
+    previousVersionsOpen,
+    previewEntry,
+    canShare
+  }
 }
 
 function entrySidebarTabs(
@@ -124,6 +138,7 @@ export function EntrySidebar({
   selectedTab,
   previousVersionsOpen,
   previewEntry,
+  canShare,
   onOpenChange
 }: EntrySidebarProps) {
   const typeName = useAtomValueRaw(entry.type)
@@ -162,6 +177,7 @@ export function EntrySidebar({
               className={styles.EntrySidebar.previewPanel()}
             >
               <EntrySidebarPreview
+                canShare={canShare}
                 entry={entry}
                 localeData={localeData}
                 previewEntry={previewEntry}
@@ -294,7 +310,8 @@ function EntrySidebarStatusItem({
   const typeName = useAtomValueRaw(entry.type)
   const type = useAtomValueRaw(typeAtoms(typeName)).type
   const versions = useAtomValueRaw(localeData.versions)
-  const currentlyEditing = useAtomValueRaw(localeData.currentlyEditing)
+  const policy = useAtomValueRaw(policyAtom)
+  const schedules = useAtomValueRaw(localeData.schedules)
   const [selectedVersion, setSelectedVersion] = useAtom(
     localeData.selectedVersion
   )
@@ -302,7 +319,8 @@ function EntrySidebarStatusItem({
     version => version.active
   )
   assert(activeVersion, `Entry "${entry.id}" has no active version`)
-  const isEditing = activeVersion.status === status && Boolean(currentlyEditing)
+  const isEditing =
+    activeVersion.status === status && policy.canUpdate(activeVersion)
   const selected =
     (selectedVersion === null && activeVersion.status === status) ||
     (selectedVersion?.type === 'status' && selectedVersion.status === status)
@@ -311,6 +329,9 @@ function EntrySidebarStatusItem({
   const meta = hasAuditMetadata(type)
     ? formatMetadata(version?.data.metadata)
     : undefined
+  const scheduleAction =
+    status === 'draft' ? 'publish' : status === 'published' ? 'unpublish' : null
+  const scheduled = scheduleAction && schedules[scheduleAction]
   return (
     <EntrySidebarVersionRow
       selected={selected}
@@ -320,6 +341,12 @@ function EntrySidebarStatusItem({
       meta={meta}
       onClick={() => setSelectedVersion({type: 'status', status})}
     >
+      {scheduled && (
+        <Badge size="sm" icon={IcRoundSchedule}>
+          {scheduleAction === 'publish' ? 'Publishes' : 'Unpublishes'}{' '}
+          <Timestamp date={scheduled.at} format="relative" />
+        </Badge>
+      )}
       {isEditing && <Badge size="sm">Editing</Badge>}
     </EntrySidebarVersionRow>
   )
@@ -342,13 +369,17 @@ function EntrySidebarRevisionItem({
     selectedVersion.ref === revision.ref &&
     selectedVersion.file === revision.file
   const revisionKind = getRevisionKind(revision)
+  const user = revision.user?.name
+  // Credited to who set the schedule, when a schedule carried it out
+  const scheduled = revisionOperation.exec(revision.description ?? '')?.[1]
+  const meta = !scheduled ? user : user ? `Scheduled by ${user}` : 'Scheduled'
   return (
     <EntrySidebarVersionRow
       selected={selected}
       status={revisionKind.status}
       icon={revisionKind.icon}
       title={<Timestamp date={revision.createdAt} />}
-      meta={revision.user?.name}
+      meta={meta}
       onClick={() =>
         setSelectedVersion({
           type: 'history',
@@ -426,20 +457,30 @@ function getVersionStatusIcon(status: EntrySidebarVersionStatus) {
 }
 
 function getRevisionKind(revision: Revision): EntrySidebarRevisionKind {
-  const description = revision.description?.toLowerCase() ?? ''
-  if (description.includes('unpublish')) {
-    return {icon: getVersionStatusIcon('unpublished'), status: 'unpublished'}
+  const status = revisionStatus(revision.description)
+  const icon =
+    status === 'none' ? IcOutlineDrafts : getVersionStatusIcon(status)
+  return {icon, status}
+}
+
+// Commit messages start with the operation, eg. "(publish) Title", or
+// "(scheduled publish) Title" when a schedule carried it out and
+// "(scheduled publish failed) Title" when it recorded why that failed
+const revisionOperation = /^\((scheduled )?(\w+)( failed)?\)/
+
+export function revisionStatus(description = ''): EntrySidebarVersionStatus {
+  const operation = revisionOperation.exec(description)
+  if (operation?.[3]) return 'none'
+  switch (operation?.[2]) {
+    case 'publish':
+      return 'published'
+    case 'unpublish':
+      return 'unpublished'
+    case 'archive':
+      return 'archived'
+    default:
+      return 'none'
   }
-  if (description.includes('archive')) {
-    return {icon: getVersionStatusIcon('archived'), status: 'archived'}
-  }
-  if (description.includes('draft')) {
-    return {icon: getVersionStatusIcon('draft'), status: 'draft'}
-  }
-  if (description.includes('publish')) {
-    return {icon: getVersionStatusIcon('published'), status: 'published'}
-  }
-  return {icon: IcOutlineDrafts, status: 'none'}
 }
 
 function formatStatus(status: EntryStatus) {

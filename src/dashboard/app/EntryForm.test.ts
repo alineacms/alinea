@@ -47,10 +47,10 @@ test('documents show custom tabs after their Details tab', () => {
     tabs: {planning: tab('Planning', {fields: {start: text('Start')}})}
   })
   test.is(Type.field(Article, 'start'), Article.start)
-  const [tabs] = Type.sections(Article)
+  const [tabs] = Type.sections(entryForm(Article))
   const data = tabs[Section.Data] as TabsSection
   test.equal(data.types.map(Type.label), [
-    'Document',
+    'Content',
     'SEO',
     'Details',
     'Planning'

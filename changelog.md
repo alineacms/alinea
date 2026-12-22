@@ -1,6 +1,133 @@
 # Changelog
 
-## [2.0.0]
+## [Unreleased]
+
+### New
+
+- A form builder: editors build forms in the dashboard, sites render them with
+  `<Form form={page.form} />` from `alinea/ui/Form`, which sends the answers to
+  the handler, and editors read the answers in a Submissions tab.
+  See [Forms](https://alineacms.com/docs/forms) to set it up.
+- A link can select an option of a form, eg. `/contact?topic=press` for the
+  option `press` of the input with the key `topic`.
+- `createHandler` takes `forms`: the database submissions are kept in, the
+  `mailer` of the mails forms send, a bucket for the files visitors upload
+  (`files`, made with `formFiles` from `alinea/backend` for S3, R2 or
+  Supabase), rate limits, who a `visitor` is, the `origins` that may send
+  answers, and `verify`, `prepare` and `onSubmit` hooks.
+- `shared` works on the fields of a `Field.object`: they are written into
+  every language, its other fields stay those of each language.
+- List fields take `compact` for short rows, eg. the options of a select.
+- A text field that is not translated yet shows the text of another language
+  as its placeholder, unless it has a `placeholder` of its own.
+- Empty SEO and Open Graph fields show what the previewed page renders as their
+  placeholder.
+- Search lists entries whose title equals or starts with the search first, then
+  titles that contain it, then titles with all of its words, then the rest.
+- `SortableListGroup` lets items move between the sortable lists in it, and
+  `Badge` takes `color="destructive"`.
+
+### Fixes
+
+- The handler only takes a JSON body sent as `application/json`. A body that
+  named it in a parameter of another type, which browsers send across sites
+  without asking first, was taken too.
+- A focused number field stays white.
+- An open translation shows what saving another language wrote into it, eg.
+  its shared fields.
+- The header of a `SheetContent` has no back button anymore, the sheet
+  closes with `SheetClose`. Its `backLabel` is still accepted but ignored.
+- When a page answers instead of the handler, eg. the password prompt of basic
+  auth in front of a staging site, the error names the url and the status
+  instead of holding the html of that page.
+- The settings of a link to an entry have Edit entry, which opens the entry
+  in the dashboard, instead of opening it in another tab.
+
+## [2.0.4] - 2026-12-02
+
+### New
+
+- The history of an entry with a draft lists the published version under it,
+  which opens read-only next to the draft.
+
+### Fixes
+
+- Edits to a draft are kept while the published version or a revision is
+  shown, and leaving the entry still asks to save or discard them.
+- Restoring a revision, removing a draft or replacing a file keeps unsaved
+  edits on top of the new content instead of showing outdated content.
+- Publishing a draft that another server instance just created no longer
+  fails with "Permission denied" for roles that grant permissions per entry:
+  the permissions of a commit are taken from the content it is made on.
+- Previewing an archived entry no longer fails with "SHA mismatch".
+- Local history works when the config is in a folder below the root of the
+  repository.
+- The dashboard checks the session again when the handler refuses a request,
+  instead of stopping with "atom not writable", and then shows why it was
+  refused.
+
+## [2.0.3] - 2026-11-27
+
+### New
+
+- `Field.number` takes `formatOptions`, which set how the value is shown and
+  parsed, eg. `{maximumFractionDigits: 6}` with `step: 0.000001` for a
+  latitude or longitude.
+
+### Fixes
+
+- Checked items in a dropdown menu are marked by their background only, like
+  the selected option of a select, so labels and badges line up on every row.
+- Untranslated badges are gray instead of the blue of a draft.
+
+## [2.0.2] - 2026-11-25
+
+### Fixes
+
+- The caret below a block that ends a rich text field shows where the new
+  line starts, inside the editor, and leaves no space behind when the field
+  is left without typing. The first and last block keep some room from the
+  edges of the editor.
+
+## [2.0.1] - 2026-11-25
+
+### New
+
+- Filter entries on the entries they link to with `_references`, the reverse
+  of `_referenced`: `filter: {_references: {_id: entry.id}}`, optionally
+  limited to a field.
+- The entry header shows in how many languages an entry is translated, with a
+  menu listing each language and its status.
+- Archiving or deleting a page asks where its url should redirect to, with the
+  references that will break. Republishing an archived page gives its url
+  back.
+- The settings sheet of a link shows where it points: the full url of a page
+  with its suffix and anchor, and a preview with file details for files and
+  images, which open in the media library. Link rows show the url suffix next
+  to the anchor.
+- Anchors of page links can be typed freely, the anchors of the linked entry
+  are suggested.
+- Clicking below a block that ends a rich text field starts a new line.
+
+### Fixes
+
+- Entry links resolve in the locale their entry exists in, also across
+  workspaces.
+- A plain media alt text is kept for the other languages when one language is
+  edited.
+- `EntryTable` no longer stays on its loading state when its query changes,
+  eg. when switching the language of the entry it is shown in.
+- Publishing a draft under a new path leaves no draft behind, shared links
+  keep their language.
+- An outdated dashboard tab is asked to reload and its changes are refused,
+  failing syncs are shown.
+- Moved files sync reliably, history leaves out commits that deleted a file.
+- Folders closed by hand stay closed while an entry inside them is open.
+
+## [2.0.0] - 2026-11-17
+
+### New
+
 - Rebuild the dashboard on React Aria Components, with keyboard navigation,
   focus management and screen reader support throughout, a new theme with dark
   mode, a responsive layout, entry history and a references panel that shows
@@ -16,10 +143,6 @@
   descriptions and icons, `filter` and `loading`, and `TextField` has
   `maxRows`, `inputMode` and `pattern`. Collection keys are strings or numbers.
   Dashboard icons are available from `alinea/dashboard/icons`.
-- The theme tokens and resets of `alinea/css` apply inside elements with
-  `data-alinea-theme`, which the dashboard sets on `<html>`, so the stylesheet
-  can be loaded on a site without restyling it. The workspace color is
-  `--alinea-workspace-color`.
 - Add `alinea/cms` for custom fields and views: field hooks that read and
   write the fields of the row, a parent row or the entry when passed that
   field (`useFieldValue` also takes the key of a field of the row),
@@ -62,22 +185,19 @@
   author columns, sorting by column header (kept in the URL), the default
   `sort`, `layout`, card `thumbnail` and toolbar `actions`. A column `header`
   is text or a React element, and `info` explains the column in a popover
-  opened from an info button next to the header. Filters can load
-  their options from the content with a function that receives the `graph`
-  and `locale`. `tabs` list the entries of a filter per tab above the list
-  (the selected tab is kept in the URL), and `header` renders a view between
-  the toolbar and the list, eg. totals of the listed entries. The media library lists previews, dimensions, sizes and file
-  types. `EntryTable` in `alinea/cms` renders the same columns in custom
-  views. `overview.sort` replaces `orderChildrenBy`, `summaryRow` and
-  `summaryThumb` are deprecated and the `overview` field option only applies
-  when the parent defines no columns.
+  opened from an info button next to the header. Filters can load their
+  options from the content with a function that receives the `graph` and
+  `locale`, and an option without `filter` lists every entry and is picked
+  while no other option of its filter is. `tabs` list the entries of a filter
+  per tab above the list (the selected tab is kept in the URL), and `header`
+  renders a view between the toolbar and the list, eg. totals of the listed
+  entries. The media library lists previews, dimensions, sizes and file types.
+  `EntryTable` in `alinea/cms` renders the same columns in custom views.
+  `overview.sort` replaces `orderChildrenBy`, `summaryRow` and `summaryThumb`
+  are deprecated and the `overview` field option only applies when the parent
+  defines no columns.
 - Add the `actions` type option: components in the entry header, next to the
   publish button.
-- A type's `view` replaces the form below the entry header instead of the
-  whole editor: the field hooks of `alinea/cms`, `EditField` and `EditFields`
-  edit the fields of the entry, the header publishes or saves them as a draft,
-  the sidebar shows history and references, and leaving with unsaved changes
-  asks to confirm. `view` also accepts a component instead of a path.
 - The `collapsed: false` type option expands an entry's children in the
   sidebar content tree from the start.
 - Add `width` to the options of every field, and fix `Field.create` typing
@@ -100,12 +220,6 @@
 - Record URL aliases in the metadata field when an entry's URL changes, and
   resolve them in queries (`alias` filter, `Query.aliases`). The metadata field
   also stores `createdAt`, `createdBy`, `updatedAt` and `updatedBy`.
-- Roles combine per role: a deny only applies within the role that sets it, so
-  another role of the same user can still allow the action. Before, a deny in
-  any role blocked it for the user.
-- Enforce the `explore` permission: link and image pickers list the entries a
-  role can explore, without opening them in the dashboard. Allowing `read`
-  allows `explore`, denying `read` denies it unless `explore` is allowed.
 - Target fields inside object fields in role permissions, such as
   `{field: Article.visibility.germany, deny: {all: true}}`.
 - Add `beforeCommit` and `afterCommit` handler hooks to rewrite changes before
@@ -113,9 +227,6 @@
   the `user` that commits, `afterCommit` also the committed `entries` and the
   `removed` entries with the url they had. `alinea dev --role <name>` signs in
   the local user with that role, for saves, hooks and `cms.user()`.
-- Publish instantly: deployed sites sync new content as soon as it is committed,
-  driven by the repository sha. `syncInterval` is now a fallback, defaulting to
-  60 seconds.
 - Commits from the dashboard end with an `Alinea-Content` trailer holding the
   content sha they commit, so a deploy can skip building a publish that only
   changed content, see the instant publishing guide.
@@ -127,9 +238,36 @@
 - Add `Field.select.multiple`, `min` and `max` for lists, images and link
   options in rich text, rich text anchors, link anchors and suffixes, and
   `allowDuplicates` for links.
+- Limit `Field.link` to some kinds of links with `kinds`, eg.
+  `kinds: ['entry', 'url']`; stored links of other kinds are left out when
+  queried. Queried links have the label the editor gave them as `label`,
+  `_label` is deprecated.
 - Add a composable backend in `alinea/backend` (`createBackend`, `auth`,
   `database`, `github`, `uploads`) with S3 and Supabase uploads and user
   management.
+
+### Improved
+
+- The theme tokens and resets of `alinea/css` apply inside elements with
+  `data-alinea-theme`, which the dashboard sets on `<html>`, so the stylesheet
+  can be loaded on a site without restyling it. The workspace color is
+  `--alinea-workspace-color`.
+- Order titles regardless of case, accents and leading punctuation, with
+  numbers by their value and letters a locale orders after z (eg. æ, ø and å
+  in Danish) there. The local database is rebuilt once after upgrading.
+- Global search picks its workspace and root from dropdowns and filters on
+  the entry types found there.
+- Enforce the `explore` permission: link and image pickers list the entries a
+  role can explore, without opening them in the dashboard. Allowing `read`
+  allows `explore`, denying `read` denies it unless `explore` is allowed.
+- Publish instantly: deployed sites sync new content as soon as it is committed,
+  driven by the repository sha. `syncInterval` is now a fallback, defaulting to
+  60 seconds.
+
+### Breaking changes
+
+- Upgrading from 1.x? The [upgrade guide](https://alineacms.com/docs/upgrading)
+  walks through the changes below.
 - Require Node.js 24 or higher and React 19.
 - Require `handlerUrl` in the config, and a production `baseUrl` unless
   `handlerUrl` is absolute: server renders reach the handler through it.
@@ -143,11 +281,27 @@
   `Field.time()`.
 - Move the rich text editor to Tiptap 3. `extensions` is now a function that
   receives the default extensions, `defaultToolbar` takes an options object.
+  Toolbar buttons take `hidden`, and the links group has a Remove link
+  button shown while the selection is in a link.
 - Change `Edit.move` to `{id, target, dropPosition}`.
 - Remove the `remote` handler option and the unused entry hooks. OAuth2 backends
   require `validateClaims`. Drafts are no longer stored in the database.
 - Remove the components from `alinea/ui` except `RichText`, and the form atoms
   from `alinea/dashboard`.
+- A type's `view` replaces the form below the entry header instead of the
+  whole editor: the field hooks of `alinea/cms`, `EditField` and `EditFields`
+  edit the fields of the entry, the header publishes or saves them as a draft,
+  the sidebar shows history and references, and leaving with unsaved changes
+  asks to confirm. `view` also accepts a component instead of a path.
+- Roles combine per role: a deny only applies within the role that sets it, so
+  another role of the same user can still allow the action. Before, a deny in
+  any role blocked it for the user.
+- Options trackers type `get(field)` by the field, so single link fields read
+  as possibly `null`. Calls that pass the value type, eg. `get<string>(field)`,
+  no longer compile: pass the field only.
+
+### Fixed
+
 - Fix read-only roles for nested fields and upload permissions in nested media
   folders.
 - Fix the locale of translations created in another root.
@@ -158,217 +312,3 @@
   rich text nodes.
 - Fix `alinea build` keeping a config watcher alive while the forwarded command
   runs, and a live preview refreshing twice in React strict mode.
-
-## [1.7.0]
-- Add user roles and permission policies. Permissions can now be scoped by
-  workspace, root, type, field, entry id and locale, and cover actions such as
-  create, read, update, delete, reorder, move, publish, archive, upload and
-  explore. The dashboard and backend now enforce these policies.
-- Add configurable rich text toolbars and custom Tiptap extension support.
-- Improve the Next.js integration. `withAlinea` now uses the CLI-provided admin
-  path, proxies the dashboard in development, rewrites to the generated
-  dashboard in production and supports custom `dashboardFile` values.
-- Allow `baseUrl` to be configured per environment.
-- Add workspace and root information to `EntryUrlMeta`.
-- Return CORS headers for local uploads.
-- Improve OAuth and JWT handling with explicit SameSite cookies, access-token
-  refresh without treating refresh tokens as JWTs, stricter JWKS key selection
-  and optional extra claim validation.
-- Fix rich text HTML parsing so marks are applied across nested content and
-  root-level whitespace is ignored.
-- Filter unresolved entry links from multi-link query results.
-- Add `llms-full.txt` to the published package.
-
-## [1.6.4]
-- Don't use Y.js for preview deltas, but a more predictable diff
-
-## [1.6.3]
-- Fix link order in rich text fields
-
-## [1.6.2]
-- Fix search results turning up empty
-- Show children indicator in tree even if all children are untranslated
-
-## [1.6.1]
-- Previous release mistakenly included features that were not ready for release.
-
-## [1.6.0]
-- Refactor how we build the internal index of all entries. This is now done 
-  immutably so that any problems during mutations to entries do not corrupt the
-  index.
-
-## [1.5.4]
-- Add more richtext table options (mergeCells, splitCell, toggleHeaderCell and
-  toggleHeaderColumn)
-
-## [1.5.3]
-- Fix Query.next and Query.previous which were not sorted correctly
- 
-## [1.5.2]
-- Set access token at the root so `cms.user()` calls work in preview environments
-
-## [1.5.1]
-- Prefix upload locations with media dir for self-hosted backends
-- Handle logout endpoint for OAuth backends
-
-## [1.5.0]
-- Handle authentication with Alinea Cloud using OAuth 2.0
-- Enable ctrl and middle mouse clicks in the entry tree to open in new tab
-- Use a shared EventSource in dev mode to avoid the browser maximum of 
-  6 connections per origin
-- Check workspace and root properties during entry creation
-
-## [1.4.9]
-- Fix: handle missing blobs in local IndexedDB store
-
-## [1.4.8]
-- Fix: data coming from Alinea Cloud was not handled correctly 
-
-## [1.4.7]
-- Fix: previous release was published with extraneous dependencies
-
-## [1.4.6]
-- Disabled arrow up/down when on first/last row in lists (#450)
-- Keep copy icon visible during drag state; disable icons while dragging (#451)
-- SelectField: responsive layout improvements (#448)
-- ImageView: show cursor crosshair (#449)
-- Collapsible list rows (#444)
-- IconButton: focus layout change (#447)
-- TextField: added placeholder support (#442) and type email, tel, text, or url (#445)
-- Remove web workspace; move website to alineacms/alineacms.com
-
-## [1.4.5]
-- Fix: don't bundle contents in edge functions
-- Fix: order results of Query.parents by level
-- Fix: respect parent insert order on create
-- Fix: internal links to image and file entries from the link preview
-
-## [1.4.4]
-- Fix: publishing changes to file details no longer removes the associated file
-- Fix: don't use transparency in averageColor property for images
-
-## [1.4.3]
-- The previous release mistakenly added `next` as a direct dependency to the
-  `alinea` package. While we're currently focused on providing a clean Next.js
-  integration, Alinea is not tied to Next.js and should not depend on it.
-
-## [1.4.2]
-- Using the `alinea init` command for a Next.js website will now auto-create
-  the handler route in `app/(alinea)/api/cms/route.ts`. The generated `cms.ts`
-  config file also includes more default options such as the `baseUrl` and
-  `handlerUrl`.
-
-## [1.4.1]
-- Restore drag-drop behavior in entry tree. The drag and drop functionality
-  was broken in the previous release due to a change in the way entries are
-  rendered in the sidebar.
-
-## [1.4.0]
-- Better support for drafts in Alinea. Drafts can be enabled using the config
-  option `enableDrafts: true`. Drafts and archived entries will now show their
-  status in the sidebar as well. Workflows are adjusted to be able to create a
-  draft entry, including draft children. These will show up as "unpublished" and
-  can be published in one go. Further stability improvements were made to 
-  updating entry statuses.
-
-## [1.3.1]
-- Fix usage of cms.user() in api routes
-
-## [1.3.0]
-- Stability improvements.
-
-## [1.2.2]
-- Fix use of the readOnly field property which was overwritten from context
-- Minor fixes to path field
-- Make sure the editor widget doesn't interfere with pointer events of 
-  underlying elements
-
-## [1.2.1]
-- Added a preview property to TypeConfig to disable the preview on Type level 
-  (#407)
-- UI tweaks
-
-## [1.2.0]
-- Archiving an entry results in archived children entries as well.
-
-## [1.1.2]
-- Adjust the inferred results of `cms.find` and `cms.get` so they work reliable
-  in non-strict Typescript codebases as well.
-
-## [1.1.1]
-- Fix the query result type of `Query.parent`, `Query.next` and `Query.previous`
-  which were incorrectly typed as an `Array`.
-
-## [1.1.0]
-- Add a copy and paste button to List field blocks
-- Update link properties condition and location to be dynamic. The contents
-  can be set by using a function.
-  
-## [1.0.11]
-- Fix navigation tree in link picker
-- Set the default depth of querying children to 1
-
-## [1.0.10]
-- Fix handling mutation retries based on the http status code received.
-
-## [1.0.9]
-- Fix skip/take for queries which were not used
-- Disable navigation in the internal link picker if a condition is used
-
-## [1.0.8]
-- Fix live previews for translated entries
-
-## [1.0.7]
-- Fix querying linked entries without locale
-
-## [1.0.6]
-- Fix querying linked entries - the requested locale was not passed
-
-## [1.0.5]
-- Alinea will now fail if linked entries cannot be resolved during querying.
-  Before it would log the error but continue - but this is rarely desired.
-
-## [1.0.4]
-- Fix removing field contents in `Edit.update`. Pass an undefined value to remove
-  field contents: 
-
-  ````tsx
-  await cms.commit(
-    Edit.update({
-      id: '...',
-      set: {removeMe: undefined}
-    })
-  )
-  ````
-- Fix processing link data correctly even it contains legacy data
-
-## [1.0.3]
-- Only access normalized config in next cms adapter. This fixes an error
-  in production builds which would prevent you from querying media files.
-
-## [1.0.2]
-- Tweak the withAlinea config function to work in all environments including 
-  Next 14.
-
-## [1.0.1]
-- Add the Infer.Entry and Infer.ListItem types which can be used to infer the 
-  type of an entry or list item from a query.
-
-  ```tsx
-  type Entry = Infer.Entry<typeof EntryType>
-  const entry: Entry = await cms.get({type: MyType})
-  type ListItem = Infer.ListItem<typeof ListType>
-  const list: Array<ListItem> = await cms.get({select: MyType.list})
-  ````
-
-## [1.0.0]
-
-- Add support for Next.js 15 and Turbopack.
-- Removed all previously deprecated options.
-- Next.js config changes are now bundled in a `withAlinea` export found in 
-  'alinea/next'.
-- Querying via `cms.find/get` is rewritten to take a single query object.
-  Have a look at the docs to see how to use the new query api.
-- Creating custom fields can now be done through `Field.create`.
-- Entries now have a single id. If you are upgrading and were using i18n you
-  can stabilize your ids by running `npx alinea build --fix`.

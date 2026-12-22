@@ -155,10 +155,25 @@ export namespace Type {
     return Boolean(type && hasType(type))
   }
 
-  export function sharedData(type: Type, entryData: Record<string, unknown>) {
+  /**
+   * The values of the shared fields of an entry, as they are written into
+   * another language: into its data when given, or into a new translation
+   */
+  export function sharedData(
+    type: Type,
+    entryData: Record<string, unknown>,
+    target?: Record<string, unknown>
+  ) {
     const res: Record<string, unknown> = {}
     for (const [key, field] of entries(fields(type))) {
-      if (Field.options(field).shared) res[key] = entryData[key]
+      if (Field.options(field).shared) {
+        res[key] = Field.share(field, entryData[key], target?.[key])
+        continue
+      }
+      // A field holding shared fields, eg. an object, keeps the rest of
+      // its value in each language
+      const part = Field.sharedPart(field, entryData[key], target?.[key])
+      if (part !== undefined) res[key] = part
     }
     if (keys(res).length === 0) return undefined
     return res
@@ -215,6 +230,8 @@ export namespace Type {
   ): Record<string, unknown> {
     let next = value
     for (const [key, field] of entries(fields(type))) {
+      // A shared value is saved to every language, its links stay as they are
+      if (Field.options(field).shared) continue
       const before = next[key]
       const after = Field.localizeLinks(field, before, context)
       if (after === before) continue
@@ -411,11 +428,25 @@ export interface TypeInternal extends TypeConfig<FieldsDefinition> {
   sections: Array<Section>
 }
 
-/** The fields of the tabs of a type, see `TypeConfig.tabs` */
+/**
+ * The fields of the tabs of a type, see `TypeConfig.tabs`. A tab without
+ * fields is a plain `HasType`, its fields infer as `unknown` and would absorb
+ * the fields of the other tabs in the union, so it is left out. So is a tab
+ * written inline without fields, which infers as the index signature of
+ * `FieldsDefinition` and would let any property through.
+ */
 export type TabFields<Tabs> = [keyof Tabs] extends [never]
   ? {}
   : UnionToIntersection<
-      {[K in keyof Tabs]: Tabs[K] extends Type<infer F> ? F : never}[keyof Tabs]
+      {
+        [K in keyof Tabs]: Tabs[K] extends Type<infer F>
+          ? unknown extends F
+            ? never
+            : string extends keyof F
+              ? never
+              : F
+          : never
+      }[keyof Tabs]
     >
 
 /** Create a new type */
@@ -463,22 +494,13 @@ export function createType<Fields extends FieldsDefinition = {}>(
   addCurrent()
   // Tabs are stored with the other fields, but left out of the sections that
   // make up the form
-  const taken = new Set(fields.map(([key]) => key))
-  const tabFields = values(config.tabs ?? {}).flatMap(tab =>
-    entries(Type.fields(tab))
-  )
-  for (const [key, value] of tabFields) {
-    const own = Section.isSection(value)
-      ? entries(Section.fields(value))
-      : Field.isField(value)
-        ? [[key, value] as [string, Field]]
-        : []
-    for (const [name, field] of own) {
-      if (taken.has(name))
-        throw new Error(`Field "${name}" is defined twice in Type "${label}"`)
-      taken.add(name)
-      fields.push([name, field])
-    }
+  for (const tab of values(config.tabs ?? {}))
+    fields.push(...entries(Type.fields(tab)))
+  const taken = new Set<string>()
+  for (const [name] of fields) {
+    if (taken.has(name))
+      throw new Error(`Field "${name}" is defined twice in Type "${label}"`)
+    taken.add(name)
   }
   const allFields = fromEntries(fields) as Fields
   return {

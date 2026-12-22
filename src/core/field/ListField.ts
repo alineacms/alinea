@@ -2,6 +2,7 @@ import {referenceFieldPath} from '../db/EntryReference.js'
 import {
   Field,
   type EntryAnchorTarget,
+  type FieldData,
   type FieldMeta,
   type FieldOptions
 } from '../Field.js'
@@ -26,10 +27,12 @@ export interface ListMutator<Row> {
 export class ListFieldBase<
   StoredValue extends ListRow,
   QueryValue,
-  Options extends FieldOptions<Array<unknown>>
+  Options extends FieldOptions<Array<unknown>>,
+  /** What a query gives, the rows unless a field makes something of them */
+  Queried = Array<QueryValue>
 > extends Field<
   Array<StoredValue>,
-  Array<QueryValue>,
+  Queried,
   ListMutator<StoredValue>,
   Options
 > {
@@ -37,14 +40,24 @@ export class ListFieldBase<
     schema: Schema,
     meta: FieldMeta<
       Array<StoredValue>,
-      Array<QueryValue>,
+      Queried,
       ListMutator<StoredValue>,
       Options
-    >
+    > &
+      Pick<
+        FieldData<
+          Array<StoredValue>,
+          Queried,
+          ListMutator<StoredValue>,
+          Options
+        >,
+        'nestedErrors' | 'share'
+      >
   ) {
     const customQueryValue = meta.queryValue
     const customReferences = meta.references
     const customLocalizeLinks = meta.localizeLinks
+    const customErrors = meta.nestedErrors
     super({
       referencedViews: Schema.referencedViews(schema),
       nestedTypes: Object.values(schema),
@@ -93,7 +106,7 @@ export class ListFieldBase<
       },
       nestedErrors(value, context) {
         const rows = Array.isArray(value) ? value : []
-        return rows.flatMap((row, index) => {
+        const errors = rows.flatMap((row, index) => {
           const type = schema[row[ListRow.type]]
           if (!type) return []
           return validateType(type, row, {
@@ -102,6 +115,7 @@ export class ListFieldBase<
             labels: [...context.labels, Type.label(type)]
           })
         })
+        return errors.concat(customErrors?.(value, context) ?? [])
       },
       references(value, context) {
         const result = customReferences?.(value, context) ?? []
@@ -156,7 +170,7 @@ export class ListFieldBase<
           })
         )
         if (customQueryValue) return customQueryValue(rows, loader)
-        return rows as unknown as Array<QueryValue>
+        return rows as unknown as Queried
       }
     })
   }

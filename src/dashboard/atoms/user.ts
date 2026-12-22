@@ -65,12 +65,22 @@ export const userPolicyReadyAtom = atom(async get => {
   get(policyAtom)
 })
 
-export const canManageMembersAtom = atom(async get => {
+/** What the backend supports, as told when signing in or asked after */
+const capabilitiesAtom = atom(async get => {
   const auth = get(authAtom)
-  if (auth.status !== 'authenticated') return false
-  const capabilities =
-    auth.capabilities ?? (await get(clientAtom).capabilities())
-  if (!capabilities.users) return false
+  if (auth.status !== 'authenticated') return undefined
+  return auth.capabilities ?? (await get(clientAtom).capabilities())
+})
+
+export const canManageMembersAtom = atom(async get => {
+  const capabilities = await get(capabilitiesAtom)
+  if (!capabilities?.users) return false
   const policy = await get(policyResult)
   return policy.canManageMembers()
+})
+
+/** The backend stores links that share the latest draft of an entry */
+export const canShareEntriesAtom = atom(async get => {
+  const capabilities = await get(capabilitiesAtom)
+  return Boolean(capabilities?.shares)
 })

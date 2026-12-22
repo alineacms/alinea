@@ -13,12 +13,14 @@ import {
 } from '#/components.js'
 import {
   EntryUrlConflictError,
-  type EntryUrlConflictErrorInfo
+  type EntryUrlConflictErrorInfo,
+  urlConflictResolution
 } from '#/core/db/EntryUrlConflictError.js'
 import type {Entry} from '#/core/Entry.js'
 import {getType} from '#/core/Internal.js'
 import {isFileType, isMediaLibrary} from '#/core/media/MediaTypes.js'
 import {assert} from '#/core/util/Assert.js'
+import {isOutdatedDashboardError} from '#/core/OutdatedDashboardError.js'
 import {isRecord} from '#/core/util/Objects.js'
 import {activityAtom} from '../atoms/activity.js'
 import {configAtom} from '../atoms/core.js'
@@ -58,16 +60,20 @@ import {
   IcRoundMoreHoriz,
   IcRoundPublishedWithChanges,
   IcRoundSave,
+  IcRoundSchedule,
   IcRoundSync,
   IcRoundVisibilityOff
 } from '../icons.js'
 import css from './EntryHeader.module.css'
 import {
   entryHeaderActions,
-  entryHeaderPrimaryActions
+  entryHeaderPrimaryActions,
+  entryScheduleActions
 } from './EntryHeaderActions.js'
 import {EntryMergeModal} from './EntryMergeModal.js'
+import {EntryScheduleDialog} from './EntryScheduleDialog.js'
 import {EntrySidebarToggle} from './EntrySidebarToggle.js'
+import {EntryTranslations} from './EntryTranslations.js'
 import {
   type EntryValidationFailure,
   EntryValidationModal
@@ -113,14 +119,22 @@ function UrlConflictModal({conflict, onClose}: UrlConflictModalProps) {
       {conflict && (
         <DashboardModalDialog label="URL already in use">
           <DashboardModalContent>
+            {conflict.locale === undefined ? (
+              <Text as="p">
+                The URL <strong>{conflict.url}</strong> is already defined on
+                entry <strong>{conflict.entryId}</strong> in workspace{' '}
+                <strong>{conflict.workspace}</strong>, root{' '}
+                <strong>{conflict.root}</strong>.
+              </Text>
+            ) : (
+              <Text as="p">
+                The URL <strong>{conflict.url}</strong> is already defined on
+                the <strong>{conflict.locale ?? 'untranslated'}</strong>{' '}
+                translation of this entry.
+              </Text>
+            )}
             <Text as="p">
-              The URL <strong>{conflict.url}</strong> is already defined on
-              entry <strong>{conflict.entryId}</strong> in workspace{' '}
-              <strong>{conflict.workspace}</strong>, root{' '}
-              <strong>{conflict.root}</strong>.
-            </Text>
-            <Text as="p">
-              Change the entry path or remove this alias, then try again.
+              {urlConflictResolution(conflict)} Then try again.
             </Text>
           </DashboardModalContent>
           <DashboardModalFooter>
@@ -152,7 +166,15 @@ function entryUrlConflictInfo(
       url: info.url,
       entryId: info.entryId,
       workspace: info.workspace,
-      root: info.root
+      root: info.root,
+      ...(typeof info.locale === 'string' || info.locale === null
+        ? {locale: info.locale}
+        : undefined),
+      ...(info.alias === 'candidate' ||
+      info.alias === 'existing' ||
+      info.alias === 'shared'
+        ? {alias: info.alias}
+        : undefined)
     }
   }
 }
@@ -229,6 +251,8 @@ export function EntryHeader({
   const unpublish = useSetAtom(localeData.unpublish)
   const archive = useSetAtom(localeData.archive)
   const publishArchived = useSetAtom(localeData.publishArchived)
+  const schedules = useAtomValueRaw(localeData.schedules)
+  const schedule = useSetAtom(localeData.schedule)
   const loadRemovePlan = useSetAtom(loadRemovePlanAtom)
   const loadMoveTargets = useSetAtom(loadMoveTargetsAtom)
   const deleteEntries = useSetAtom(deleteEntriesAtom)
@@ -269,12 +293,16 @@ export function EntryHeader({
   const [invalid, setInvalid] = useState<EntryValidationFailure>()
   const [moving, setMoving] = useState<MoveTargets>()
   const [removing, setRemoving] = useState<EntryHeaderRemoval>()
+  const [scheduling, setScheduling] = useAtom(localeData.scheduling)
+  const openScheduling = useSetAtom(localeData.openScheduling)
 
   function runAction(action: () => unknown) {
     startTransition(async () => {
       try {
         await action()
       } catch (error) {
+        // The update banner asks for a reload, the editor keeps the changes
+        if (isOutdatedDashboardError(error)) return
         const conflict = entryUrlConflictInfo(error)
         if (conflict) setUrlConflict(conflict)
         else throw error
@@ -473,6 +501,35 @@ export function EntryHeader({
     isUnpublished,
     untranslated
   })
+  const scheduleActions = entryScheduleActions({
+    access,
+    activeStatus,
+    canPublishParents,
+    draftsEnabled: Boolean(config.enableDrafts),
+    hasPublishedVersion: versions.has('published'),
+    schedulingEnabled: Boolean(config.enableScheduling),
+    isDirty,
+    isMediaFile,
+    isMediaLibrary: isFolder,
+    isRevision,
+    untranslated
+  })
+  if (scheduleActions.publish)
+    menuItems.push({
+      id: 'schedule-publish',
+      label: schedules.publish ? 'Change scheduled publish…' : 'Publish later…',
+      action: () => openScheduling('publish'),
+      icon: IcRoundSchedule
+    })
+  if (scheduleActions.unpublish)
+    menuItems.push({
+      id: 'schedule-unpublish',
+      label: schedules.unpublish
+        ? 'Change scheduled unpublish…'
+        : 'Unpublish later…',
+      action: () => openScheduling('unpublish'),
+      icon: IcRoundSchedule
+    })
   if (actions.removeDraft)
     menuItems.push({
       id: 'remove-draft',
@@ -550,6 +607,7 @@ export function EntryHeader({
       <Badge className={styles.EntryHeader.type()} icon={typeData.icon}>
         {typeData.label}
       </Badge>
+      <EntryTranslations entry={entry} locale={localeData.requestedLocale} />
       {!access.update && <ReadOnlyBadge />}
       {menuItems.length > 0 && (
         <DropdownMenu>
@@ -606,13 +664,19 @@ export function EntryHeader({
         onPublish={runAction}
       />
       <EntryMergeModal
-        merge={conflict?.node === node ? conflict.merge : undefined}
+        merge={conflict?.merge}
         publish={conflict?.status === 'published'}
         onApply={choices => runAction(() => resolveConflict(choices))}
         onDiscard={discardConflict}
         onClose={() => setConflict(undefined)}
       />
       <MoveDialog targets={moving} onClose={() => setMoving(undefined)} />
+      <EntryScheduleDialog
+        scheduling={scheduling}
+        current={scheduling && schedules[scheduling.action]}
+        onClose={() => setScheduling(undefined)}
+        onSchedule={schedule}
+      />
       <RemoveDialog
         action={removing?.action ?? 'delete'}
         plan={removing?.plan}

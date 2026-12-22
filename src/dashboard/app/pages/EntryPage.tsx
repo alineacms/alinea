@@ -40,10 +40,13 @@ import {
 } from '#/dashboard/atoms/nav.js'
 import type {ReactiveNode} from '#/dashboard/atoms/ReactiveNode.js'
 import {rootAtoms, type RootAtoms} from '#/dashboard/atoms/root.js'
+import {submissionAtom} from '#/dashboard/atoms/submissions.js'
 import {policyAtom} from '#/dashboard/atoms/user.js'
+import {hasUncommittedAtom} from '#/dashboard/atoms/activity.js'
+import {openEditsAtom} from '#/dashboard/atoms/version.js'
 import {styler} from '@alinea/styler'
 import {useAtom, useAtomValueRaw, useSetAtom} from 'jotai'
-import {type ReactNode, useEffect, useLayoutEffect, useRef} from 'react'
+import {useEffect, useLayoutEffect, useRef} from 'react'
 import {EntryScope} from '../../hooks.js'
 import {
   IcBaselineErrorOutline,
@@ -64,14 +67,11 @@ import {
   entrySidebar,
   type EntrySidebarProps
 } from './../EntrySidebar.js'
+import {EntryScheduleNotice} from '../EntryScheduleNotice.js'
 import {EntryTranslationBanner} from './../EntryTranslationBanner.js'
 import {Explorer} from './../Explorer.js'
-import {SidebarLayout} from '../SidebarLayout.js'
-import {
-  BlockSheetProvider,
-  BlockSheetSlot,
-  useBlockSheetOpen
-} from '../BlockSheet.js'
+import {BlockSheetProvider} from '../BlockSheet.js'
+import {EntryEditorLayout} from '../EntryEditorLayout.js'
 import {
   DashboardModal,
   DashboardModalContent,
@@ -104,6 +104,9 @@ export const entryPage = page(async (page, get) => {
       )
     }
     const selectedNode = await get(localeData.selectedNode)
+    const editNode = await get(localeData.editNode)
+    // A link to a submission opens its sheet with it
+    if (page.submission) await get(submissionAtom(entry.id, page.submission))
     const richTextImages = await get(localeData.richTextImages)
     const parentNeedsTranslation = await get(localeData.parentNeedsTranslation)
     const sourceLocale = get(localeData.translationSourceLocale)
@@ -117,6 +120,7 @@ export const entryPage = page(async (page, get) => {
         isSidebarOpen={Boolean(sidebar && isSidebarOpen)}
         localeData={localeData}
         node={selectedNode}
+        editNode={editNode}
         page={page}
         parentNeedsTranslation={parentNeedsTranslation}
         richTextImages={richTextImages}
@@ -245,7 +249,10 @@ interface EntryEditorContentProps {
   selectedEntry: Entry
   sidebar: EntrySidebarProps | undefined
   sourceLocale: string | null
+  /** The node shown, another version than the one edited is read-only */
   node: ReactiveNode<object>
+  /** The node holding the edits, leaving the page saves or discards these */
+  editNode: ReactiveNode<object>
 }
 
 interface EntryOverviewProps {
@@ -309,7 +316,8 @@ function EntryEditorContent({
   selectedEntry,
   sidebar,
   sourceLocale,
-  node
+  node,
+  editNode
 }: EntryEditorContentProps) {
   const typeName = useAtomValueRaw(entry.type)
   const type = useAtomValueRaw(typeAtoms(typeName))
@@ -323,16 +331,19 @@ function EntryEditorContent({
   const View = type.customView
   const {locale} = page
   const isUntranslated = selectedEntry.locale !== locale
-  const setEditing = useSetAtom(localeData.currentlyEditing)
   const setCopyTranslationSource = useSetAtom(localeData.copyTranslationSource)
   const setSourceLocale = useSetAtom(localeData.translationSourceLocale)
   const saveDraft = useSetAtom(localeData.saveDraft)
   const publishEdits = useSetAtom(localeData.publishEdits)
-  const hasErrors = useAtomValueRaw(localeData.hasErrors(node))
-  const reset = useSetAtom(node.reset)
+  const schedules = useAtomValueRaw(localeData.schedules)
+  const schedule = useSetAtom(localeData.schedule)
+  const openScheduling = useSetAtom(localeData.openScheduling)
+  const hasErrors = useAtomValueRaw(localeData.hasErrors(editNode))
+  const reset = useSetAtom(editNode.reset)
   const [mergeNotice, setMergeNotice] = useAtom(localeData.mergeNotice)
   const [routeBlock, setRouteBlock] = useAtom(routeBlockAtom)
   const setRouteGuard = useSetAtom(routeGuardAtom)
+  const setOpenEdits = useSetAtom(openEditsAtom)
   const setSidebarOpen = useSetAtom(
     entrySidebarOpen(Boolean(useAtomValueRaw(entry.preview)))
   )
@@ -355,25 +366,35 @@ function EntryEditorContent({
 
   // Stay to merge the edits when another editor saved meanwhile
   const publishAndConfirm = async () => {
-    if (await publishEdits(node)) routeBlock?.confirm()
+    if (await publishEdits(editNode)) routeBlock?.confirm()
     else setRouteBlock(null)
   }
 
   const saveDraftAndConfirm = async () => {
-    if (await saveDraft(node)) routeBlock?.confirm()
+    if (await saveDraft(editNode)) routeBlock?.confirm()
     else setRouteBlock(null)
   }
 
+  // Another language can change this one, eg. through shared fields
+  const refreshEditing = useSetAtom(localeData.refreshEditing)
+  const hasUncommitted = useAtomValueRaw(hasUncommittedAtom)
   useEffect(() => {
-    setEditing(node.readOnly && !isUntranslated ? undefined : node)
-  }, [isUntranslated, node, setEditing])
+    void refreshEditing()
+  }, [refreshEditing, selectedEntry, hasUncommitted])
 
   useEffect(() => {
-    setRouteGuard(node.isDirty)
-    return () => {
-      setRouteGuard(current => (current === node.isDirty ? null : current))
+    setRouteGuard(editNode.isDirty)
+    const open = {
+      entryId: entry.id,
+      locale: localeData.requestedLocale,
+      node: editNode
     }
-  }, [node, setRouteGuard])
+    setOpenEdits(open)
+    return () => {
+      setRouteGuard(current => (current === editNode.isDirty ? null : current))
+      setOpenEdits(current => (current === open ? null : current))
+    }
+  }, [entry.id, localeData, editNode, setOpenEdits, setRouteGuard])
 
   useLayoutEffect(() => {
     if (editorBodyRef.current) editorBodyRef.current.scrollTop = 0
@@ -417,6 +438,22 @@ function EntryEditorContent({
           {banner && (
             <div className={styles.EntryEditor.banner()}>{banner}</div>
           )}
+          {!isUntranslated &&
+            (['publish', 'unpublish'] as const).map(action => {
+              const scheduled = schedules[action]
+              if (!scheduled) return null
+              return (
+                <div key={action} className={styles.EntryEditor.banner()}>
+                  <EntryScheduleNotice
+                    action={action}
+                    schedule={scheduled}
+                    editable={access.publish}
+                    onChange={openScheduling}
+                    onCancel={action => schedule(action, null)}
+                  />
+                </div>
+              )
+            })}
 
           <NodeEditor node={node} type={entryForm(type.type)}>
             <EntryFields />
@@ -543,32 +580,5 @@ function EntryEditorContent({
         </BlockSheetProvider>
       </EntryScope>
     </>
-  )
-}
-
-interface EntryEditorLayoutProps {
-  sidebar: ReactNode
-  children: ReactNode
-}
-
-/**
- * An open block sheet covers the sidebar, it shows the sidebar panel on its
- * own while the sidebar is collapsed
- */
-function EntryEditorLayout({sidebar, children}: EntryEditorLayoutProps) {
-  const sheetOpen = useBlockSheetOpen()
-  return (
-    <SidebarLayout
-      side="right"
-      visible={Boolean(sidebar) || sheetOpen}
-      sidebar={
-        <div className={styles.EntryEditorLayout.sidebar()}>
-          {sidebar}
-          <BlockSheetSlot />
-        </div>
-      }
-    >
-      {children}
-    </SidebarLayout>
   )
 }

@@ -84,7 +84,7 @@ export function entryMerge({
     }
   })
   const merged = Object.keys(theirs)
-    .filter(key => !keys.includes(key))
+    .filter(key => Type.field(type, key) && !keys.includes(key))
     .filter(
       key => !equal(unstamped(key, loaded[key]), unstamped(key, theirs[key]))
     )

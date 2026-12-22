@@ -133,3 +133,41 @@ test('gives up on reads the cloud does not answer', async () => {
     globalThis.fetch = originalFetch
   }
 })
+
+test('keeps share links in the cloud', async () => {
+  const context: RequestContext = {
+    apiKey: 'alineapk_client-id_secret',
+    handlerUrl: new URL('https://cms.example.com/api'),
+    isDev: false
+  }
+  const remote = new CloudRemote(
+    context,
+    createConfig({schema: {}, workspaces: {}})
+  )
+  const share = {id: 'link', entryId: 'entry', locale: null, createdAt: 1}
+  const requests = Array<string>()
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    const auth = new Headers(init.headers).get('authorization')
+    requests.push(`${init.method ?? 'GET'} ${url} ${auth}`)
+    const data = init.method ? null : share
+    return Response.json({success: true, data})
+  }) as unknown as typeof fetch
+  try {
+    test.equal(await remote.capabilities(), {users: false, shares: true})
+    test.equal(await remote.findShare('link'), share)
+    test.equal(await remote.getShare('entry', null), share)
+    await remote.storeShare(share)
+    await remote.removeShare('entry', 'en')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+  const base = 'https://www.alinea.cloud/api/v1/share'
+  const bearer = 'Bearer alineapk_client-id_secret'
+  test.equal(requests, [
+    `GET ${base}?id=link ${bearer}`,
+    `GET ${base}?entryId=entry&locale= ${bearer}`,
+    `PUT ${base} ${bearer}`,
+    `DELETE ${base}?entryId=entry&locale=en ${bearer}`
+  ])
+})

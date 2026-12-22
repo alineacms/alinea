@@ -61,10 +61,17 @@ import {searchableText, searchQuery} from './Search.js'
 import {
   linkRelation,
   referencedByCondition,
+  referencesCondition,
   relationCondition
 } from './Relation.js'
 
 const builder = new Builder()
+
+/** The edge of the relation queries each relation filter field takes */
+const relationEdges: Record<string, string> = {
+  _referenced: 'referencedBy',
+  _references: 'references'
+}
 
 /** Read a selected JSON path; SQLite's -> yields SQL null only when absent. */
 function readJson(value: unknown, specs: DriverSpecs): unknown {
@@ -152,7 +159,7 @@ class Expressions {
     if (expr) {
       const internal = getExpr(expr)
       if (internal.type === 'entryField' && internal.path)
-        return this.data([...internal.path, name])
+        return this.data([...internal.path, internal.name])
     }
     throw new Error(`Unsupported SQL entry field: ${name}`)
   }
@@ -345,6 +352,56 @@ function queryLocaleCondition(
   return or(own, and(isNull(entry.locale), or(...roots)))
 }
 
+/**
+ * The translation an entry without a locale links to: the one in the locale
+ * the query asked for, or else the one in the first locale of its root that
+ * exists under the query's status, so a link finds a single entry
+ */
+function unlocalizedTarget(
+  config: Config,
+  scope: Scope,
+  entry: EntryIndexTarget,
+  locale: string | null | undefined,
+  {
+    base,
+    depth,
+    status
+  }: {base: EntryIndexTarget; depth: number; status?: Status}
+): Sql<boolean> {
+  if (locale) return localeCondition(scope, entry, locale)
+  const translation = alias(base, `alinea_translation_${depth}`)
+  const defaults = entries(config.workspaces).flatMap(([workspace, data]) =>
+    entries(getWorkspace(data).roots).flatMap(([root, rootConfig]) => {
+      const first = Root.defaultLocale(rootConfig)
+      if (!first) return []
+      return [
+        [
+          and(
+            eq(translation.workspace, workspace),
+            eq(translation.root, root),
+            eq(translation.locale, first)
+          ),
+          0
+        ] as [Sql<boolean>, number]
+      ]
+    })
+  )
+  const first = builder
+    .select(translation.locale)
+    .from(translation)
+    .where(
+      eq(translation.id, entry.id),
+      eq(translation.visible, true),
+      statusCondition(translation, status)
+    )
+    .orderBy(
+      ...(defaults.length ? [asc(when(...defaults, 1))] : []),
+      asc(translation.locale)
+    )
+    .limit(1)
+  return inArray(entry.locale, first)
+}
+
 interface EntryQueryOptions {
   source?: EntryIndexTarget
   search?: ReturnType<typeof searchQuery>
@@ -353,8 +410,10 @@ interface EntryQueryOptions {
   baseEntry?: EntryIndexTarget
   /** Select the single expression of the query, to use it as a subquery */
   scalar?: boolean
-  /** Wrap every row and carry its entry id next to the selection. */
+  /** Wrap every row, which carries its entry id next to the selection */
   withId?: boolean
+  /** The locale an outer query asked for */
+  locale?: string | null
 }
 
 export function compileEntryQuery(
@@ -372,6 +431,7 @@ export function compileEntryQuery(
   if (query.preview)
     throw new Error('SQL preview requires its dedicated query stage')
   const scope = getScope(config)
+  const locale = query.locale ?? query.preferredLocale ?? options.locale
   // A related entry's value, eg. to order by the title of a linked entry
   function scalar(relationQuery: EdgeQuery): HasSql {
     if (relationQuery.count) {
@@ -382,7 +442,8 @@ export function compileEntryQuery(
           source: entry,
           entry: alias(baseEntry, `alinea_scalar_${depth + 1}`),
           depth: depth + 1,
-          baseEntry
+          baseEntry,
+          locale
         }
       )
       const matches = rows.as(`alinea_scalar_count_${depth + 1}`)
@@ -400,7 +461,8 @@ export function compileEntryQuery(
         entry: alias(baseEntry, `alinea_scalar_${depth + 1}`),
         depth: depth + 1,
         baseEntry,
-        scalar: true
+        scalar: true,
+        locale
       }
     )
     return sql`(${getQuery(rows)})`
@@ -423,7 +485,7 @@ export function compileEntryQuery(
       const name = scope.nameOf(edge.field)
       if (!name) throw new Error('Link field is not in the configured schema')
       links = linkRelation(source, name, edge.edge === 'entryMultiple')
-    } else if (edge.edge === 'referencedBy') {
+    } else if (edge.edge === 'referencedBy' || edge.edge === 'references') {
       const field = edge.field
       const path = field && scope.dataPathOf(field as Field)
       if (field && !path)
@@ -431,7 +493,23 @@ export function compileEntryQuery(
       const via = path && {path, multiple: field instanceof LinksField}
       // A locale the query asks for replaces the locale of the source
       const ownLocale = query.locale === undefined && !query.preferredLocale
-      conditions.push(referencedByCondition(entry, source, via, ownLocale))
+      if (edge.edge === 'referencedBy')
+        conditions.push(referencedByCondition(entry, source, via, ownLocale))
+      else
+        conditions.push(
+          referencesCondition(
+            entry,
+            source,
+            via,
+            ownLocale
+              ? unlocalizedTarget(config, scope, entry, locale, {
+                  base: baseEntry,
+                  depth,
+                  status: query.status
+                })
+              : undefined
+          )
+        )
     } else conditions.push(relationCondition(entry, edge, source))
   }
   conditions.push(statusCondition(entry, query.status))
@@ -504,7 +582,8 @@ export function compileEntryQuery(
     )
   // A related entry exists, eg. `{_referenced: Query.referencedBy(...)}`
   function related(name: string, condition: RelationCondition): Sql<boolean> {
-    if (name !== '_referenced' || condition.edge !== 'referencedBy')
+    const edge = Object.hasOwn(relationEdges, name) && relationEdges[name]
+    if (!edge || condition.edge !== edge)
       throw new Error(`Unsupported relation condition on ${name}`)
     const {rows} = compileEntryQuery(
       config,
@@ -517,14 +596,23 @@ export function compileEntryQuery(
         source: entry,
         entry: alias(baseEntry, `alinea_exists_${depth + 1}`),
         depth: depth + 1,
-        baseEntry
+        baseEntry,
+        locale
       }
     )
     return exists(rows)
   }
   if (query.filter !== undefined)
     conditions.push(
-      compileFilter(query.filter, name => membership.field(name), related)
+      compileFilter(
+        query.filter,
+        // Only links to entries that exist under the query's status count
+        name =>
+          name === '_references'
+            ? related(name, {edge: 'references'})
+            : membership.field(name),
+        related
+      )
     )
   if (Array.isArray(query.groupBy))
     throw new Error('groupBy must be a single field')
@@ -544,7 +632,17 @@ export function compileEntryQuery(
       const internal = getExpr(expression)
       const ordersByFilePath =
         internal.type === 'entryField' && internal.name === 'filePath'
-      const value = membership.expr(expression)
+      // Titles, the entry's or its title field, order by their sort key:
+      // natural, ignoring case, accents and leading punctuation
+      const ordersByTitle =
+        !order.caseSensitive &&
+        (internal.type === 'entryField'
+          ? !internal.path && internal.name === 'title'
+          : internal.type === 'field' &&
+            scope.dataPathOf(expression as Field)?.join() === 'title')
+      const value = ordersByTitle
+        ? entry.titleSortKey
+        : membership.expr(expression)
       const ordersByIndex =
         internal.type === 'field'
           ? isOrderedField(expression)
@@ -556,6 +654,7 @@ export function compileEntryQuery(
       // and indexes are base62 keys, which only order as stored.
       const collated =
         ordersByIndex ||
+        ordersByTitle ||
         order.caseSensitive ||
         (internal.type === 'entryField' &&
           !internal.path &&
@@ -597,7 +696,8 @@ export function compileEntryQuery(
         source: entry,
         entry: nestedEntry,
         depth: depth + 1,
-        baseEntry
+        baseEntry,
+        locale
       }
     )
     if (plan.count) {
@@ -715,7 +815,7 @@ export function compileEntryQuery(
             // Localised fields read the locales of the root of their entry
             workspace: entry.workspace,
             root: entry.root,
-            ...(options.withId ? {id: entry.id} : {}),
+            id: entry.id,
             ...(selfFirst ? {selfFirst} : {})
           }
         : selection

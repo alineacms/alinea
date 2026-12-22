@@ -1,8 +1,11 @@
 import {Button, Field, Surface, SurfaceContent, Text} from '#/components.js'
 import {PreviewMetadata} from '#/core/Preview.js'
 import {Section} from '#/core/Section.js'
+import {Type} from '#/core/Type.js'
+import {values} from '#/core/util/Objects.js'
 import {NodeEditor} from '#/dashboard/app/NodeEditor.js'
 import {
+  useEditor,
   useFieldError,
   useFieldNode,
   useFieldOptions,
@@ -16,7 +19,10 @@ import {
   MetadataTimestampField,
   MetadataUserField
 } from '#/field/metadata.js'
+import type {TextField} from '#/field/text.js'
+import {TextFieldPlaceholders} from '#/field/text/TextField.view.js'
 import styler from '@alinea/styler'
+import {useMemo} from 'react'
 import css from './MetadataField.module.css'
 
 const styles = styler(css)
@@ -72,15 +78,39 @@ export function MetadataUserFieldView({field}: MetadataUserFieldViewProps) {
 export function MetadataFieldView({field}: MetadataFieldViewProps) {
   const options = useFieldOptions(field)
   const node = useFieldNode<object>(field)
+  const metadata = usePreviewMetadata()
+  const placeholders = useMemo(
+    () => previewPlaceholders(field, metadata),
+    [field, metadata]
+  )
   return (
-    <>
+    <TextFieldPlaceholders.Provider value={placeholders}>
       <NodeEditor
         node={node}
         readOnly={options.readOnly}
         type={options.sections ? options.seo : options.fields}
       />
       {!options.sections && <MetadataPreviewsView />}
-    </>
+    </TextFieldPlaceholders.Provider>
+  )
+}
+
+function previewPlaceholders(
+  field: MetadataField,
+  metadata: PreviewMetadata | undefined
+): Map<TextField, string> {
+  if (!metadata) return new Map()
+  const {title, description} = metadata
+  const placeholders: Array<[TextField, string | undefined]> = [
+    [field.title, title],
+    [field.description, description],
+    [field.openGraph.title, metadata['og:title'] || title],
+    [field.openGraph.description, metadata['og:description'] || description]
+  ]
+  return new Map(
+    placeholders.filter((entry): entry is [TextField, string] =>
+      Boolean(entry[1])
+    )
   )
 }
 
@@ -94,7 +124,15 @@ export interface MetadataDetailsViewProps {
 }
 
 export function MetadataDetailsView({section}: MetadataDetailsViewProps) {
-  const {field} = section[Section.Data] as MetadataDetailsSection
+  const {type} = useEditor()
+  const field =
+    (section[Section.Data] as MetadataDetailsSection).field ??
+    values(Type.fields(type)).find(field => field instanceof MetadataField)
+  if (!field) return null
+  return <MetadataDetails field={field} />
+}
+
+function MetadataDetails({field}: MetadataFieldViewProps) {
   const options = useFieldOptions(field)
   const node = useFieldNode<object>(field)
   return (

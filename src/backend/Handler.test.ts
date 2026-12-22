@@ -3,17 +3,22 @@ import {composeBackend} from '#/backend/api/CreateBackend.js'
 import {MissingCredentialsError} from '#/backend/Auth.js'
 import {type AfterCommitContext, createHandler} from '#/backend/Handler.js'
 import {syncWait} from '#/backend/util/Syncable.js'
+import {OutdatedDashboardError} from '#/core/OutdatedDashboardError.js'
 import {AuthResultType} from '#/cloud/AuthResult.js'
 import {decodeBlobSequence} from '#/core/BlobTransport.js'
 import {createCMS} from '#/core.js'
-import type {
-  AuthOptions,
-  AuthedContext,
-  RequestContext,
-  Revision
+import {
+  type AuthOptions,
+  type AuthedContext,
+  configFingerprintHeader,
+  type RequestContext,
+  type Revision
 } from '#/core/Connection.js'
 import {LocalDB} from '#/database/LocalDB.js'
+import {MemoryShares} from '#/cli/serve/MemoryShares.js'
+import type {EntryShare} from '#/core/Share.js'
 import {Entry} from '#/core/Entry.js'
+import type {ScheduleRun} from '#/core/EntrySchedule.js'
 import {MediaFile, MediaLibrary} from '#/core/media/MediaTypes.js'
 import {role} from '#/core/Role.js'
 import type {User} from '#/core/User.js'
@@ -110,7 +115,8 @@ test('reports missing user api capability without listUsers', async () => {
   const response = await handle(capabilitiesRequest(), requestContext())
   test.is(response.status, 200)
   test.equal(await response.json(), {
-    users: false
+    users: false,
+    shares: false
   })
 })
 
@@ -135,7 +141,8 @@ test('reports user api capability when listUsers exists', async () => {
   const response = await handle(capabilitiesRequest(), requestContext())
   test.is(response.status, 200)
   test.equal(await response.json(), {
-    users: true
+    users: true,
+    shares: false
   })
 })
 
@@ -247,7 +254,7 @@ test('includes capabilities with the enriched auth status user', async () => {
   test.is(response.status, 200)
   test.equal(await response.json(), {
     type: AuthResultType.Authenticated,
-    capabilities: {users: false},
+    capabilities: {users: false, shares: false},
     user: {
       email: 'ada@example.com',
       roles: ['admin'],
@@ -1085,6 +1092,116 @@ test('does not commit again when a sync moved past a landed commit', async () =>
   test.equal(titles.toSorted(), ['Landed', 'Other'])
 })
 
+test('grants permissions from the content the commit is made on', async () => {
+  const cms = createCMS({
+    schema: {Page},
+    workspaces: {main},
+    roles: {
+      editor: role('Editor', {
+        async permissions(policy, graph) {
+          policy.set({allow: {create: true, read: true, update: true}})
+          // Publishing is allowed per entry, read from the content
+          const ids = await graph.find({
+            type: Page,
+            select: Entry.id,
+            status: 'all'
+          })
+          for (const id of ids) policy.set({id, allow: {publish: true}})
+        }
+      })
+    }
+  })
+  const remoteDb = new LocalDB(cms.config)
+  const db = new LocalDB(cms.config)
+  // A draft another server made, this one has not synced it yet
+  await remoteDb.create({
+    type: Page,
+    id: 'new-draft',
+    status: 'draft',
+    set: {title: 'New draft'}
+  })
+  const handle = createHandler({
+    cms,
+    db,
+    remote(context) {
+      return composeBackend(remoteDb, {
+        async verify(): Promise<AuthedContext> {
+          return {
+            ...context,
+            token: 'test',
+            user: {roles: ['editor'], sub: 'editor'}
+          }
+        }
+      })
+    }
+  })
+
+  const response = await handle(
+    mutationRequest([
+      {op: 'publish', id: 'new-draft', locale: null, status: 'draft'}
+    ]),
+    requestContext()
+  )
+
+  test.is(response.status, 200)
+  const published = await remoteDb.first({
+    id: 'new-draft',
+    status: 'published',
+    select: Entry.title
+  })
+  test.is(published, 'New draft')
+})
+
+test('refuses a body that only names json in a parameter of its type', async () => {
+  const cms = createCMS({schema: {Page}, workspaces: {main}})
+  const db = new LocalDB(cms.config)
+  let writes = 0
+  const handle = createHandler({
+    cms,
+    db,
+    remote(context) {
+      return composeBackend(db, {
+        async verify(): Promise<AuthedContext> {
+          return {
+            ...context,
+            token: 'test',
+            user: {roles: ['admin'], sub: 'admin'}
+          }
+        },
+        async write(request) {
+          writes += 1
+          return db.write(request)
+        }
+      })
+    }
+  })
+  const mutation = [
+    {
+      op: 'create',
+      id: 'entry',
+      type: 'Page',
+      locale: null,
+      data: {title: 'Entry'}
+    }
+  ]
+  // Sent across sites without a preflight, with the cookie of the editor
+  const response = await handle(
+    new Request('http://localhost/api?action=mutate', {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        'content-type': 'text/plain; x=application/json'
+      },
+      body: JSON.stringify(mutation)
+    }),
+    requestContext()
+  )
+  test.is(response.status, 400)
+  test.is(writes, 0)
+  const accepted = await handle(mutationRequest(mutation), requestContext())
+  test.is(accepted.status, 200)
+})
+
 test('answers a save over a version saved meanwhile with a conflict', async () => {
   const cms = createCMS({schema: {Page}, workspaces: {main}})
   const db = new LocalDB(cms.config)
@@ -1777,6 +1894,63 @@ test('fetches blobs from the remote once for every client that asks', async () =
   test.is(treeRequests, 1)
 })
 
+test('answers a client behind it from its own tree', async () => {
+  const cms = createCMS({schema: {Page}, workspaces: {main}})
+  const remoteDb = new LocalDB(cms.config)
+  const db = new LocalDB(cms.config)
+  const behind = await db.sha
+  const asked = Array<string>()
+  const handle = createHandler({
+    cms,
+    db,
+    remote(context) {
+      return composeBackend(
+        {
+          getTreeIfDifferent(sha) {
+            asked.push(sha)
+            return remoteDb.getTreeIfDifferent(sha)
+          },
+          getBlobs: (shas, options) => remoteDb.getBlobs(shas, options)
+        },
+        {
+          async verify(): Promise<AuthedContext> {
+            return {
+              ...context,
+              token: 'test',
+              user: {roles: ['admin'], sub: 'admin'}
+            }
+          }
+        }
+      )
+    }
+  })
+  const get = (query: string) =>
+    handle(
+      new Request(`http://localhost/api?${query}`, {
+        headers: {accept: 'application/json'}
+      }),
+      requestContext()
+    ).then(response => response.json())
+  const tree = (sha: string) => get(`action=tree&sha=${sha}`)
+
+  const {_id: id} = await remoteDb.create({
+    type: Page,
+    set: {title: 'Edited'}
+  })
+  const edited = await remoteDb.sha
+  test.is(await get('action=sha'), edited)
+
+  // The remote is at this instance's revision: it sends no tree
+  asked.length = 0
+  test.is((await tree(behind)).sha, edited)
+  test.equal(asked, [edited])
+
+  // The edit is undone elsewhere: the client at that revision is current
+  await remoteDb.remove(id)
+  test.is(await remoteDb.sha, behind)
+  test.is(await tree(behind), null)
+})
+
 test('serves current content when a read cannot sync with the remote', async () => {
   const cms = createCMS({
     schema: {Page},
@@ -1922,13 +2096,17 @@ test('answers a current tree request without syncing first', async () => {
       })
     }
   })
-  const tree = (sha: string) =>
-    handle(
+  const tree = async (sha: string) => {
+    const response = await handle(
       new Request(`http://localhost/api?action=tree&sha=${sha}`, {
-        headers: {accept: 'application/json'}
+        headers: {accept: 'application/json', 'accept-encoding': 'gzip'}
       }),
       requestContext()
-    ).then(response => response.json())
+    )
+    // The host compresses responses, see Handler
+    test.is(response.headers.get('content-encoding'), null)
+    return response.json()
+  }
 
   test.is(await tree(await remoteDb.sha), null)
   test.is(await db.sha, before)
@@ -1959,4 +2137,408 @@ test('rejects unauthenticated sha requests like tree requests', async () => {
   const sha = await handle(request('action=sha'), requestContext())
   test.is(tree.status, 401)
   test.is(sha.status, 401)
+})
+
+test('refuses mutations from a dashboard built with another config', async () => {
+  const cms = createCMS({
+    schema: {Page},
+    workspaces: {main}
+  })
+  const db = Object.assign(new LocalDB(cms.config), {
+    async configFingerprint() {
+      return 'deployed'
+    }
+  })
+  let commits = 0
+  let signedIn = true
+  const handle = createHandler({
+    cms,
+    db,
+    remote(context) {
+      return composeBackend({
+        async verify(): Promise<AuthedContext> {
+          if (!signedIn)
+            throw new MissingCredentialsError('Missing user credentials')
+          return {
+            ...context,
+            token: 'test',
+            user: {email: 'ada@example.com', roles: ['admin'], sub: 'ada'}
+          }
+        },
+        async getTreeIfDifferent() {
+          return undefined
+        },
+        async *getBlobs() {},
+        async write(request) {
+          commits++
+          return {sha: request.intoSha}
+        }
+      })
+    }
+  })
+  const request = (action: string, fingerprint?: string) =>
+    new Request(`http://localhost/api?action=${action}`, {
+      method: action === 'mutate' ? 'POST' : 'GET',
+      headers: {
+        accept: 'application/json',
+        'content-type': 'application/json',
+        ...(fingerprint ? {[configFingerprintHeader]: fingerprint} : {})
+      },
+      body: action === 'mutate' ? JSON.stringify([]) : undefined
+    })
+
+  const outdated = await handle(request('mutate', 'previous'), requestContext())
+  test.is(outdated.status, 409)
+  test.equal(await outdated.json(), {
+    success: false,
+    error: new OutdatedDashboardError().message,
+    outdated: true
+  })
+  test.is(outdated.headers.get(configFingerprintHeader), 'deployed')
+  test.is(commits, 0)
+
+  const current = await handle(request('mutate', 'deployed'), requestContext())
+  test.is(current.status, 200)
+  test.is(commits, 1)
+
+  // A client that does not send its config is not refused
+  const unknown = await handle(request('mutate'), requestContext())
+  test.is(unknown.status, 200)
+
+  // Signing in again comes first
+  signedIn = false
+  const signedOut = await handle(
+    request('mutate', 'previous'),
+    requestContext()
+  )
+  test.is(signedOut.status, 401)
+  signedIn = true
+
+  // Reads answer, and tell an outdated dashboard
+  const tree = await handle(
+    request(`tree&sha=${await db.sha}`, 'previous'),
+    requestContext()
+  )
+  test.is(tree.status, 200)
+  test.is(tree.headers.get(configFingerprintHeader), 'deployed')
+})
+
+test('carries out due schedules with the api key, credited to who set them', async () => {
+  const cms = createCMS({
+    schema: {Page},
+    workspaces: {main},
+    enableDrafts: true,
+    enableScheduling: true
+  })
+  const db = new LocalDB(cms.config)
+  const writes = Array<{description: string; user?: User}>()
+  const committedBy = Array<string | undefined>()
+  const runs = Array<ScheduleRun>()
+  const handle = createHandler({
+    cms,
+    db,
+    remote(context) {
+      return composeBackend(db, {
+        async verify(request: Request): Promise<AuthedContext> {
+          if (!request.headers.has('x-user'))
+            throw new MissingCredentialsError('No user')
+          return {
+            ...context,
+            token: 'test',
+            user: {
+              roles: ['admin'],
+              sub: 'ada',
+              name: 'Ada',
+              email: 'ada@example.com'
+            }
+          }
+        },
+        async write(request) {
+          writes.push({description: request.description, user: request.user})
+          return db.write(request)
+        },
+        async logScheduleRun(run) {
+          runs.unshift(run)
+        },
+        async lastScheduleRun() {
+          return runs[0]
+        }
+      })
+    },
+    afterCommit({user}) {
+      committedBy.push(user.email)
+    }
+  })
+  const {_id: id} = await db.create({type: Page, set: {title: 'Home'}})
+  await db.create({
+    type: Page,
+    id,
+    status: 'draft',
+    overwrite: true,
+    set: {title: 'Home edited'}
+  })
+  const scheduled = mutationRequest([
+    {
+      op: 'schedule',
+      id,
+      locale: null,
+      action: 'publish',
+      at: new Date(Date.now() + 100).toISOString(),
+      by: {name: 'Someone else', email: 'else@example.com'}
+    }
+  ])
+  scheduled.headers.set('x-user', 'ada')
+  test.is((await handle(scheduled, requestContext())).status, 200)
+  const draft = await db.first({
+    id,
+    status: 'all',
+    versionStatus: {in: ['draft']},
+    select: Entry.publishAt
+  })
+  test.equal(draft?.by, {name: 'Ada', email: 'ada@example.com'})
+
+  const run = () =>
+    handle(
+      new Request('http://localhost/api?action=schedule', {
+        headers: {authorization: 'Bearer test'}
+      }),
+      {...requestContext(), isDev: false}
+    )
+  const early = await run()
+  test.equal(await early.json(), {done: [], failed: []})
+
+  await new Promise(resolve => setTimeout(resolve, 150))
+  const response = await run()
+  test.is(response.status, 200)
+  const {done} = await response.json()
+  test.equal(
+    done.map((change: {id: string; action: string}) => change.action),
+    ['publish']
+  )
+  const last = writes.at(-1)
+  test.is(last?.description, '(scheduled publish) Home edited')
+  test.is(last?.user?.email, 'ada@example.com')
+  test.is(committedBy.at(-1), 'ada@example.com')
+  const published = await db.first({id, select: Entry.title})
+  test.is(published, 'Home edited')
+
+  const unauthorized = await handle(
+    new Request('http://localhost/api?action=schedule', {
+      headers: {authorization: 'Bearer wrong'}
+    }),
+    {...requestContext(), isDev: false}
+  )
+  test.is(unauthorized.status, 401)
+
+  // Each run is logged, the dashboard reads the last one
+  test.is(runs.length, 2)
+  const statusRequest = new Request(
+    'http://localhost/api?action=scheduleStatus',
+    {headers: {accept: 'application/json', 'x-user': 'ada'}}
+  )
+  const status = await (await handle(statusRequest, requestContext())).json()
+  test.is(status.logged, true)
+  test.is(status.lastRun.failed, 0)
+  // Which entries it changed is left out, the user may not read them
+  test.is(status.lastRun.done, undefined)
+  test.is(runs[0].done[0].id, id)
+
+  // A signed in user can't run it, only the api key
+  const asUser = await handle(
+    new Request('http://localhost/api?action=schedule', {
+      headers: {'x-user': 'ada'}
+    }),
+    {...requestContext(), isDev: false}
+  )
+  test.is(asUser.status, 403)
+})
+
+test('a schedule that fails shows why on the entry', async () => {
+  const cms = createCMS({
+    schema: {Page},
+    workspaces: {main},
+    enableDrafts: true,
+    enableScheduling: true
+  })
+  const db = new LocalDB(cms.config)
+  const writes = Array<string>()
+  const handle = createHandler({
+    cms,
+    db,
+    remote(context) {
+      return composeBackend(db, {
+        async verify(): Promise<AuthedContext> {
+          throw new MissingCredentialsError('No user')
+        },
+        async write(request) {
+          if (request.description.startsWith('(scheduled publish)'))
+            throw new Error('Repository is read only')
+          writes.push(request.description)
+          return db.write(request)
+        }
+      })
+    }
+  })
+  const {_id: id} = await db.create({type: Page, set: {title: 'Home'}})
+  await db.create({
+    type: Page,
+    id,
+    status: 'draft',
+    overwrite: true,
+    set: {title: 'Home edited'}
+  })
+  const at = new Date(Date.now() + 100)
+  await db.schedule({id, action: 'publish', at})
+  await new Promise(resolve => setTimeout(resolve, 150))
+  const run = () =>
+    handle(
+      new Request('http://localhost/api?action=schedule', {
+        method: 'POST',
+        headers: {authorization: 'Bearer test'}
+      }),
+      {...requestContext(), isDev: false}
+    )
+  const response = await run()
+  test.is(response.status, 500)
+  const {failed} = await response.json()
+  test.is(failed[0].error, 'Repository is read only')
+  test.equal(writes, ['(scheduled publish failed) Home edited'])
+  const draft = await db.first({
+    id,
+    status: 'all',
+    versionStatus: {in: ['draft']},
+    select: Entry.publishAt
+  })
+  test.equal(draft, {at: at.toISOString(), error: 'Repository is read only'})
+  // Failing again the same way commits nothing new
+  test.is((await run()).status, 500)
+  test.is(writes.length, 1)
+})
+
+test('the schedule action is off unless scheduling is enabled', async () => {
+  const cms = createCMS({schema: {Page}, workspaces: {main}})
+  const db = new LocalDB(cms.config)
+  const handle = createHandler({
+    cms,
+    db,
+    remote() {
+      return composeBackend(db, {
+        async verify(): Promise<AuthedContext> {
+          throw new MissingCredentialsError('No user')
+        }
+      })
+    }
+  })
+  const response = await handle(
+    new Request('http://localhost/api?action=schedule', {
+      headers: {authorization: 'Bearer test'}
+    }),
+    {...requestContext(), isDev: false}
+  )
+  test.is(response.status, 404)
+})
+
+test('manages share links of entries the user can edit', async () => {
+  const cms = createCMS({
+    schema: {Page},
+    workspaces: {main},
+    roles: {
+      editor: role('Editor', {
+        permissions(policy) {
+          policy.set({allow: {read: true, update: true}})
+        }
+      }),
+      reader: role('Reader', {
+        permissions(policy) {
+          policy.set({allow: {read: true}})
+        }
+      })
+    }
+  })
+  const db = new LocalDB(cms.config)
+  const about = await db.create({
+    type: Page,
+    workspace: 'main',
+    root: 'pages',
+    set: {title: 'About', path: 'about'}
+  })
+  let roles: Array<string> | undefined = ['editor']
+  const shares = new MemoryShares()
+  const handle = createHandler({
+    cms,
+    db,
+    remote(context) {
+      return composeBackend(db, shares, {
+        async verify(): Promise<AuthedContext> {
+          if (!roles) throw new MissingCredentialsError('No user')
+          return {...context, token: 'test', user: {roles, sub: 'ada'}}
+        }
+      })
+    }
+  })
+  const context = {...requestContext(), isDev: false}
+  const share = (method: string, query = '', body?: object) =>
+    handle(
+      new Request(`http://localhost/api?action=share${query}`, {
+        method,
+        headers: {
+          accept: 'application/json',
+          'content-type': 'application/json',
+          authorization: 'Bearer test'
+        },
+        body: body && JSON.stringify(body)
+      }),
+      context
+    )
+  const target = {entryId: about._id, locale: null}
+  const ofEntry = `&entryId=${about._id}`
+
+  const created = await share('POST', '', target)
+  test.is(created.status, 200)
+  const link: EntryShare = await created.json()
+  test.is(link.entryId, about._id)
+  test.ok(link.id.length >= 24)
+  // An entry has one link, asking again answers it
+  test.equal(await (await share('POST', '', target)).json(), link)
+  test.equal(await (await share('GET', ofEntry)).json(), link)
+
+  // Users who can only read the entry see the link but can not change it
+  roles = ['reader']
+  test.equal(await (await share('GET', ofEntry)).json(), link)
+  test.is((await share('POST', '&operation=remove', target)).status, 401)
+
+  // The site looks the link up with its api key
+  roles = undefined
+  const opened = await (await share('GET', `&id=${link.id}`)).json()
+  test.equal(opened.share, link)
+  test.is(opened.entry.id, about._id)
+  test.is((await share('GET', ofEntry)).status, 401)
+
+  roles = ['editor']
+  test.is((await share('POST', '&operation=remove', target)).status, 200)
+  test.equal(await (await share('GET', ofEntry)).json(), null)
+  roles = undefined
+  test.equal(await (await share('GET', `&id=${link.id}`)).json(), null)
+})
+
+test('reports share links missing from a backend that does not store them', async () => {
+  const cms = createCMS({schema: {Page}, workspaces: {main}})
+  const db = new LocalDB(cms.config)
+  const handle = createHandler({
+    cms,
+    db,
+    remote() {
+      return composeBackend(db, {
+        async verify(): Promise<AuthedContext> {
+          throw new MissingCredentialsError('No user')
+        }
+      })
+    }
+  })
+  const capabilities = await handle(capabilitiesRequest(), requestContext())
+  test.equal(await capabilities.json(), {users: false, shares: false})
+  const request = new Request('http://localhost/api?action=share&id=abc', {
+    headers: {accept: 'application/json', 'x-alinea-dev-key': 'test'}
+  })
+  test.is((await handle(request, requestContext())).status, 404)
 })
