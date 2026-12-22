@@ -24,6 +24,9 @@ const Page = Config.document('Page', {
     body: Field.richText('Body'),
     sections: Field.list('Sections', {schema: {Section}}),
     link: Field.link('Link'),
+    website: Field.url('Website', {
+      fields: {note: Field.text('Note')}
+    }),
     related: Field.entry.multiple('Related pages'),
     image: Field.image('Image'),
     ...Object.fromEntries(
@@ -63,6 +66,17 @@ function section(id: number, title = `Section ${id}`) {
 
 function entry(id: string, target: string) {
   return {_id: id, _index: `a${id}`, _type: 'entry', _entry: target}
+}
+
+function website(url: string, target: string, note: string) {
+  return {
+    _id: 'website',
+    _type: 'url',
+    _url: url,
+    _title: 'Our shop',
+    _target: target,
+    note
+  }
 }
 
 function image(target: string) {
@@ -146,12 +160,14 @@ const linksAndImages = scenario({
   loaded: {
     featured: false,
     link: entry('link', 'home'),
+    website: website('https://example.com', '_self', ''),
     related: [entry('1', 'home')],
     image: image('tulips')
   },
   mine: {
     featured: true,
     link: entry('link', 'about'),
+    website: website('https://example.com/shop', '_self', 'Opens in May'),
     related: [entry('1', 'home'), entry('2', 'about')],
     image: image('ferns')
   },
@@ -164,6 +180,7 @@ const linksAndImages = scenario({
       _title: 'Spring sale on example.com',
       _target: '_blank'
     },
+    website: website('https://shop.example.com', '_blank', ''),
     related: [entry('3', 'contact'), entry('4', 'shop')],
     image: null
   }

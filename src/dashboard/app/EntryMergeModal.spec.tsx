@@ -97,6 +97,14 @@ test('renders values through their fields', async ({mount, page}) => {
   await expect(link.getByText('Spring sale on example.com')).toBeVisible()
   // A single link or image is yours or theirs, a list of links combines
   await expect(link.getByRole('radio')).toHaveCount(2)
+  // Links with the same title still tell apart
+  const website = page.getByRole('radiogroup', {name: 'Website'})
+  await expect(
+    website.getByText('https://example.com/shop · Note Opens in May')
+  ).toBeVisible()
+  await expect(
+    website.getByText('https://shop.example.com · Opens in a new tab')
+  ).toBeVisible()
   const image = page.getByRole('radiogroup', {name: 'Image'})
   await expect(image.getByText('Ferns on a shelf')).toBeVisible()
   await expect(image.getByText('Empty')).toBeVisible()
@@ -120,6 +128,7 @@ test('reviews rich text and changes within rows', async ({mount, page}) => {
     'font-weight',
     /[67]00/
   )
+  await expect(yours.getByText('(Shop)')).toBeVisible()
   await expect(theirs.getByText('Ferns on a shelf')).toBeVisible()
   await page.getByRole('button', {name: 'All fields'}).click()
   await review('Questions')

@@ -66,6 +66,11 @@
   text-decoration: underline;
 }
 
+.EntryMergeChanges-link-target {
+  color: var(--alinea-fg-muted);
+  overflow-wrap: anywhere;
+}
+
 .EntryMergeChanges-image {
   display: flex;
   align-items: center;

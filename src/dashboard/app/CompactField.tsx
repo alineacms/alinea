@@ -179,7 +179,7 @@ function renderCompactValue(
     )
   }
   const links = linkRows(value)
-  if (links) return renderLinks(links, context)
+  if (links) return renderLinks(field, links, context)
   if (Array.isArray(value)) return renderArrayValue(value, options, context)
   if (options.fields && isRecord(value)) {
     return renderRecordValue(Type.fields(options.fields), value, context)
@@ -192,6 +192,7 @@ function renderCompactValue(
 const visibleLinks = 3
 
 function renderLinks(
+  field: Field,
   links: Array<LinkRow>,
   context: CompactFieldContext
 ): ReactNode {
@@ -199,6 +200,9 @@ function renderLinks(
     return <span className={styles.CompactField.muted()}>-</span>
   const visible = context.wrap === 'full' ? links.length : visibleLinks
   const hidden = links.length - visible
+  // Several links share a line, unless they are shown in full
+  const detailed =
+    context.wrap === 'full' || (context.wrap && links.length === 1)
   return (
     <span className={styles.CompactField.items()}>
       {links.slice(0, visible).map((link, index) => {
@@ -207,6 +211,7 @@ function renderLinks(
         const preview = entryId
           ? context.links?.get(entryId)?.preview
           : undefined
+        const detail = detailed && linkDetail(field, link, context)
         const content = (
           <>
             {preview && (
@@ -218,6 +223,11 @@ function renderLinks(
             )}
             <span className={styles.CompactField.link.label()}>
               {linkLabel(link, context)}
+              {detail && (
+                <span className={styles.CompactField.link.detail()}>
+                  {detail}
+                </span>
+              )}
             </span>
           </>
         )
@@ -348,6 +358,8 @@ interface LinkRow {
   _entry?: string
   _url?: string
   _title?: string
+  _target?: string
+  _label?: string
 }
 
 function isLinkRow(value: unknown): value is LinkRow {
@@ -380,6 +392,25 @@ function linkLabel(link: LinkRow, context: CompactFieldContext): string {
   }
   if (typeof link._url === 'string') return link._title || link._url
   return linkTypeLabels[link._type] ?? link._type
+}
+
+/** What a link holds besides its title */
+function linkDetail(
+  field: Field,
+  link: LinkRow,
+  context: CompactFieldContext
+): string {
+  const {pickers} = Field.options(field) as CompactFieldOptions
+  const fields = pickers?.[link._type]?.fields
+  const label = linkLabel(link, context)
+  return [
+    link._label !== label && link._label,
+    link._url !== label && link._url,
+    link._target === '_blank' && 'Opens in a new tab',
+    fields && compactRecordText(Type.fields(fields), {...link}, context)
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 const numberFormat = new Intl.NumberFormat(undefined, {
@@ -453,5 +484,6 @@ function isEmptyValue(value: unknown): boolean {
 interface CompactFieldOptions {
   fields?: Type
   options?: Record<string, string>
+  pickers?: Record<string, {fields?: Type}>
   schema?: Record<string, Type>
 }

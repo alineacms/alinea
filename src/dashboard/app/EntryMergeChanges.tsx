@@ -149,7 +149,7 @@ function EntryMergeRichText({doc, context}: EntryMergeRichTextProps) {
   }
   return (
     <RichText
-      doc={doc}
+      doc={linkTargets(doc, context) as TextDoc}
       h1={EntryMergeHeading}
       h2={EntryMergeHeading}
       h3={EntryMergeHeading}
@@ -169,7 +169,36 @@ function EntryMergeHeading({children}: PropsWithChildren) {
   return <p className={styles.EntryMergeChanges.heading()}>{children}</p>
 }
 
+/** Links to an entry get its title as href, which is shown and not followed */
+function linkTargets(value: unknown, context: CompactFieldContext): unknown {
+  if (Array.isArray(value)) return value.map(item => linkTargets(item, context))
+  if (!isRecord(value)) return value
+  if (value._type === 'link') {
+    const link = context.links?.get(String(value._entry))
+    return link ? {...value, href: link.title} : value
+  }
+  return {
+    ...value,
+    content: linkTargets(value.content, context),
+    marks: linkTargets(value.marks, context)
+  }
+}
+
+interface EntryMergeLinkProps extends PropsWithChildren {
+  href?: string
+}
+
 // Following a link would leave the edits behind
-function EntryMergeLink({children}: PropsWithChildren) {
-  return <span className={styles.EntryMergeChanges.link()}>{children}</span>
+function EntryMergeLink({href, children}: EntryMergeLinkProps) {
+  return (
+    <>
+      <span className={styles.EntryMergeChanges.link()}>{children}</span>
+      {href && href !== children && (
+        <span className={styles.EntryMergeChanges.link.target()}>
+          {' '}
+          ({href})
+        </span>
+      )}
+    </>
+  )
 }

@@ -846,7 +846,8 @@ export class EntryLocaleAtoms {
         locale,
         links: await this.#links(get, ids),
         name,
-        date: current.updatedAt ?? undefined
+        // Saved in seconds
+        date: current.updatedAt ? current.updatedAt * 1000 : undefined
       })
     })
     return false

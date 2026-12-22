@@ -859,6 +859,8 @@ test('leaves fields both editors changed to the merge dialog', async () => {
   expect(conflict?.merge.fields).toMatchObject([
     {key: 'summary', label: 'Summary', simple: true}
   ])
+  // In milliseconds, entries keep it in seconds
+  expect(conflict?.merge.date).toBeWithin(Date.now() - 60_000, Date.now() + 1)
   // Stamping who saved the entry is not a change to merge
   expect(conflict?.merge.merged).toEqual([])
 
