@@ -10,6 +10,15 @@ import {requiredAtom} from './utils.js'
 export const graphAtom = requiredAtom<WriteableGraph>('graph')
 export const eventsAtom = requiredAtom<EventTarget>('events')
 export const configAtom = requiredAtom<Config>('config')
+/** Where the handler of the site answers */
+export const handlerUrlAtom = atom(get => {
+  const config = get(configAtom)
+  return new URL(
+    Config.handlerUrl(config),
+    Config.baseUrl(config) ??
+      (typeof location === 'undefined' ? 'http://localhost' : location.href)
+  )
+})
 export const clientAtom = requiredAtom<LocalConnection>('client')
 export const viewsAtom = atom<Record<string, ComponentType>>({})
 export const localAtom = requiredAtom<boolean>('local')

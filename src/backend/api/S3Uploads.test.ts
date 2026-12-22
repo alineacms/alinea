@@ -1,4 +1,5 @@
 import {suite} from '@alinea/suite'
+import {s3} from './formFiles.js'
 import {presignS3Url, S3Uploads} from './S3Uploads.js'
 
 const test = suite(import.meta)
@@ -118,4 +119,19 @@ test('requires and limits the signed upload size', async () => {
     () => uploads.prepareUpload('large.jpg', {size: 4}),
     'exceeds the configured limit'
   )
+})
+
+test('form files are uploaded once with a signed url', async () => {
+  const files = s3({
+    bucket: 'forms',
+    region: 'eu-west-1',
+    accessKeyId: 'access',
+    secretAccessKey: 'secret',
+    prefix: 'files/'
+  })
+  const {url, headers} = await files.uploadUrl!('entry/file', 12)
+  const signed = new URL(url).searchParams.get('X-Amz-SignedHeaders')
+  test.is(signed, 'content-length;host;if-none-match')
+  test.equal(headers, {'if-none-match': '*'})
+  test.is(new URL(url).pathname, '/files/entry/file')
 })

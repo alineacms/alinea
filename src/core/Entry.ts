@@ -1,3 +1,4 @@
+import type {EntrySchedule} from './EntrySchedule.js'
 import {Expr} from './Expr.js'
 
 export type EntryStatus = 'draft' | 'published' | 'archived'
@@ -95,6 +96,18 @@ export const Entry = {
     type: 'entryField',
     name: 'updatedBy',
     path: ['metadata']
+  }),
+  /** When the draft is published, see `EntrySchedule` */
+  publishAt: new Expr<EntrySchedule | null>({
+    type: 'entryField',
+    name: '_publishAt',
+    path: []
+  }),
+  /** When the published version is unpublished, see `EntrySchedule` */
+  unpublishAt: new Expr<EntrySchedule | null>({
+    type: 'entryField',
+    name: '_unpublishAt',
+    path: []
   }),
   data: new Expr<Record<string, any>>({type: 'entryField', name: 'data'}),
   searchableText: new Expr<string>({type: 'entryField', name: 'searchableText'})

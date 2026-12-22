@@ -475,6 +475,10 @@ function formatActivityOperation(
       return `Unpublished${locale}`
     case 'archive':
       return `Archived${locale}`
+    case 'schedule':
+      return `Scheduled${locale}`
+    case 'unschedule':
+      return `Cancelled schedule${locale}`
     case 'move':
       return 'Moved'
     case 'uploadFile':

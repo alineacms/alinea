@@ -8,6 +8,7 @@ import {createThrottledSync, syncWait} from '#/backend/util/Syncable.js'
 import {Client} from '#/core/Client.js'
 import {CMS} from '#/core/CMS.js'
 import {Config} from '#/core/Config.js'
+import {type Forms, type FormsClient, formsOf} from '#/core/Forms.js'
 import {
   type RequestContext,
   type UploadMetadata,
@@ -26,12 +27,14 @@ import {trace} from '#/core/Trace.js'
 import {within} from '#/core/util/Async.js'
 import type {User} from '#/core/User.js'
 import type {PreviewStat} from '#/preview/widget.js'
+import {shareCookieName} from '#/core/Share.js'
 import {getPreviewPayloadFromCookies} from '#/preview/PreviewCookies.js'
 import {Headers} from '@alinea/iso'
 import PLazy from 'p-lazy'
 import type {DatabaseOptions} from 'rado'
 import {cache} from 'react'
 import {requestContext} from './context.js'
+import {editorCookieName, isEditorSession} from './editorSession.js'
 import {cachedResolve, developmentRevision} from './devCache.js'
 import {RenderStats, summarizeQuery, timed} from './renderStats.js'
 import {contentShaWindow, syncIfStale, tagContentSha} from './syncCheck.js'
@@ -190,6 +193,29 @@ export class NextCMS<
 
     const {cookies} = await import('next/headers.js')
     const cookie = await cookies()
+    const session = cookie.get(editorCookieName)?.value
+    if (!(await isEditorSession(session, context.apiKey))) {
+      // Without an editor session draft mode was opened by a share link. Its
+      // visitor sees the site published, with the latest draft of the shared
+      // entry in place of its published version. The link is looked up on
+      // every render so removing it ends the sharing.
+      const shareId = cookie.get(shareCookieName)?.value
+      const client = createClient(this.config, context)
+      const [shared] = shareId ? await outcome(client.sharedEntry(shareId)) : []
+      const preview: PreviewRequest | undefined = shared && {
+        entry: shared.entry,
+        asPublished: true
+      }
+      return {
+        context,
+        hasPreview: false,
+        isDraft,
+        isBuild,
+        isShared: true,
+        preview,
+        useLocalDb
+      }
+    }
     const payload = getPreviewPayloadFromCookies(cookie.getAll())
     if (!payload)
       return {
@@ -263,9 +289,17 @@ export class NextCMS<
 
   async #resolve(query: GraphQuery, row: PreviewStat | undefined) {
     let status = query.status
-    const {context, hasPreview, isDraft, isBuild, preview, useLocalDb} =
-      await this.#applyPreview()
-    if (isDraft && !status) status = 'preview'
+    const {
+      context,
+      hasPreview,
+      isDraft,
+      isBuild,
+      isShared,
+      preview,
+      useLocalDb
+    } = await this.#applyPreview()
+    // Visitors of a share link see no other drafts than the shared one
+    if (isDraft && !status) status = isShared ? 'published' : 'preview'
     const request = {...query, preview, status}
     const client = createClient(this.config, context)
     if (row) row.source = useLocalDb ? 'database' : 'handler'
@@ -362,6 +396,22 @@ export class NextCMS<
     return client.user()
   }
 
+  /** Submits the answers of visitors to forms, see `Field.form` */
+  forms: Forms = formsOf(async () => {
+    const {PHASE_PRODUCTION_BUILD} = await import('next/constants.js')
+    // A build has no submissions to count, the handler checks them on submit
+    if (process.env.NEXT_PHASE === PHASE_PRODUCTION_BUILD) return buildForms
+    const context = await requestContext(this.config)
+    // During development forms go to the handler of this app, which
+    // answers them with its own options, as it does once deployed
+    return createClient(
+      this.config,
+      context.isDev
+        ? {...context, handlerUrl: appHandlerUrl(this.config)}
+        : context
+    )
+  })
+
   async mutate(mutations: Array<Mutation>): Promise<{sha: string}> {
     const client = await this.#authenticatedClient()
     return client.mutate(mutations)
@@ -385,6 +435,8 @@ export class NextCMS<
   }: PreviewProps) => {
     const stats = await this.#renderStats()
     if (!stats) return null
+    // Visitors of a share link have no dashboard to edit in
+    if ((await this.#applyPreview()).isShared) return null
     const {default: dynamic} = await import('next/dynamic.js')
     const {isDev, handlerUrl} = await requestContext(this.config)
     const NextPreviews = dynamic(() => import('./previews.js'), {
@@ -399,6 +451,19 @@ export class NextCMS<
         root={root}
       />
     )
+  }
+}
+
+/** Forms while pages are built: open, they cannot be sent then */
+const buildForms: FormsClient = {
+  async formStatus() {
+    return {open: true}
+  },
+  async submit() {
+    throw new Error('Forms cannot be sent during a build')
+  },
+  async prepareFormUpload() {
+    throw new Error('Forms cannot be sent during a build')
   }
 }
 
@@ -423,12 +488,24 @@ function since(client: Client, from: string): RemoteSource {
   }
 }
 
-function createClient(config: Config, context: RequestContext) {
+export function createClient(config: Config, context: RequestContext) {
   return new Client({
     config,
     url: context.handlerUrl.href,
     applyAuth: init => applyContextAuth(context, init)
   })
+}
+
+/** The handler of this app while it runs in development */
+function appHandlerUrl(config: Config): URL {
+  // Next sets the origin of the server it runs, see withAlinea
+  const origin =
+    process.env.__NEXT_PRIVATE_ORIGIN ?? Config.baseUrl(config, 'development')
+  if (!origin)
+    throw new Error(
+      'Alinea could not find the address of this app to send forms to: set baseUrl.development in the config'
+    )
+  return new URL(Config.handlerUrl(config), origin)
 }
 
 function applyContextAuth(

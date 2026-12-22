@@ -4,6 +4,7 @@ import type {
   BackendCapabilities,
   LocalConnection,
   Revision,
+  SubmissionPage,
   UploadMetadata,
   UploadResponse
 } from 'alinea/core/Connection'
@@ -12,6 +13,7 @@ import type {Mutation} from 'alinea/core/db/Mutation'
 import {type Draft, type DraftKey, formatDraftKey} from 'alinea/core/Draft'
 import type {EntryRecord} from 'alinea/core/EntryRecord'
 import type {AnyQueryResult, GraphQuery} from 'alinea/core/Graph'
+import type {EntryShare} from 'alinea/core/Share'
 import {createId} from 'alinea/core/Id'
 import type {Change} from 'alinea/core/source/Change'
 import {hashBlob} from 'alinea/core/source/GitUtils'
@@ -209,6 +211,19 @@ export class DemoConnection implements LocalConnection {
     return 'demo-preview'
   }
 
+  // Forms: the demo receives no submissions
+  async submissions(): Promise<SubmissionPage> {
+    return {submissions: [], total: 0}
+  }
+
+  async updateSubmission(): Promise<void> {}
+
+  async deleteSubmission(): Promise<void> {}
+
+  async submissionFile(): Promise<string> {
+    throw new Error('The demo has no submissions')
+  }
+
   // History
 
   async revisions(file: string): Promise<Array<Revision>> {
@@ -300,6 +315,18 @@ export class DemoConnection implements LocalConnection {
       : 'data:,'
     return {entryId, location, previewUrl: '', url, method: 'POST'}
   }
+
+  // Shares: the demo has no site for a share link to open
+
+  async getShare(): Promise<EntryShare | undefined> {
+    return undefined
+  }
+
+  async createShare(): Promise<EntryShare> {
+    throw new Error('Sharing is not available in the demo')
+  }
+
+  async removeShare(): Promise<void> {}
 
   // Users
 

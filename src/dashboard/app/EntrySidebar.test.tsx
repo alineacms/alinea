@@ -9,7 +9,7 @@ import {preloadUserPolicyAtom} from '#/dashboard/atoms/user.js'
 import {atomWithPending} from '#/dashboard/atoms/utils.js'
 import {atom, createStore, Provider} from 'jotai'
 import {cms} from '../fixture/cms.js'
-import {EntrySidebar, entrySidebar} from './EntrySidebar.js'
+import {EntrySidebar, entrySidebar, revisionStatus} from './EntrySidebar.js'
 
 afterEach(cleanup)
 
@@ -251,6 +251,7 @@ test('starts loading a browser preview without blocking the sidebar', async () =
     })
     return '/preview'
   })
+  localeData.canShare = atom(async () => false)
   const store = createStore()
   store.set(configAtom, cms.config)
   store.set(preloadUserPolicyAtom, localUser, Policy.ALLOW_ALL)
@@ -260,7 +261,8 @@ test('starts loading a browser preview without blocking the sidebar', async () =
   const loading = entrySidebar(store.get, entry, localeData).then(result => {
     sidebar = result
   })
-  await Promise.resolve()
+  // Whether the entry can be shared loads with the page, the url does not
+  await new Promise(resolve => setTimeout(resolve))
 
   expect(previewLoads).toBe(1)
   expect(sidebar!).toBeDefined()
@@ -385,4 +387,12 @@ test('entries without a preview have no preview tab and open history', async () 
   expect(
     screen.getByRole('tab', {name: 'History'}).getAttribute('aria-selected')
   ).toBe('true')
+})
+
+test('revision status reads the operation, not the title', () => {
+  expect(revisionStatus('(publish) Draft')).toBe('published')
+  expect(revisionStatus('(unpublish) Page')).toBe('unpublished')
+  expect(revisionStatus('(archive) Page')).toBe('archived')
+  expect(revisionStatus('(update) How to publish')).toBe('none')
+  expect(revisionStatus('Manual commit')).toBe('none')
 })

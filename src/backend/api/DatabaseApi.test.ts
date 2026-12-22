@@ -171,3 +171,38 @@ function testContext(): RequestContext {
     apiKey: 'test'
   }
 }
+
+test('keeps the last runs of the scheduled task', async () => {
+  const sqlite = new BunSqlite(':memory:')
+  const api = new DatabaseApi(testContext(), {
+    db: driver['bun:sqlite'](sqlite)
+  })
+  try {
+    test.is(await api.lastScheduleRun(), undefined)
+    const old = {ranAt: '2026-01-01T00:00:00.000Z', done: [], failed: []}
+    const last = {
+      ranAt: '2026-01-10T00:00:00.000Z',
+      done: [],
+      failed: [
+        {
+          id: 'page',
+          locale: null,
+          title: 'Page',
+          action: 'publish' as const,
+          at: '2026-01-09T00:00:00.000Z',
+          error: 'Entry not found'
+        }
+      ]
+    }
+    await api.logScheduleRun(old)
+    await api.logScheduleRun(last)
+    test.equal(await api.lastScheduleRun(), last)
+    // Runs older than a week before the last one are removed
+    const count = sqlite
+      .query('select count(*) as count from alinea_schedule_run')
+      .get() as {count: number}
+    test.is(count.count, 1)
+  } finally {
+    sqlite.close()
+  }
+})

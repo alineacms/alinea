@@ -155,10 +155,25 @@ export namespace Type {
     return Boolean(type && hasType(type))
   }
 
-  export function sharedData(type: Type, entryData: Record<string, unknown>) {
+  /**
+   * The values of the shared fields of an entry, as they are written into
+   * another language: into its data when given, or into a new translation
+   */
+  export function sharedData(
+    type: Type,
+    entryData: Record<string, unknown>,
+    target?: Record<string, unknown>
+  ) {
     const res: Record<string, unknown> = {}
     for (const [key, field] of entries(fields(type))) {
-      if (Field.options(field).shared) res[key] = entryData[key]
+      if (Field.options(field).shared) {
+        res[key] = Field.share(field, entryData[key], target?.[key])
+        continue
+      }
+      // A field holding shared fields, eg. an object, keeps the rest of
+      // its value in each language
+      const part = Field.sharedPart(field, entryData[key], target?.[key])
+      if (part !== undefined) res[key] = part
     }
     if (keys(res).length === 0) return undefined
     return res
@@ -479,22 +494,13 @@ export function createType<Fields extends FieldsDefinition = {}>(
   addCurrent()
   // Tabs are stored with the other fields, but left out of the sections that
   // make up the form
-  const taken = new Set(fields.map(([key]) => key))
-  const tabFields = values(config.tabs ?? {}).flatMap(tab =>
-    entries(Type.fields(tab))
-  )
-  for (const [key, value] of tabFields) {
-    const own = Section.isSection(value)
-      ? entries(Section.fields(value))
-      : Field.isField(value)
-        ? [[key, value] as [string, Field]]
-        : []
-    for (const [name, field] of own) {
-      if (taken.has(name))
-        throw new Error(`Field "${name}" is defined twice in Type "${label}"`)
-      taken.add(name)
-      fields.push([name, field])
-    }
+  for (const tab of values(config.tabs ?? {}))
+    fields.push(...entries(Type.fields(tab)))
+  const taken = new Set<string>()
+  for (const [name] of fields) {
+    if (taken.has(name))
+      throw new Error(`Field "${name}" is defined twice in Type "${label}"`)
+    taken.add(name)
   }
   const allFields = fromEntries(fields) as Fields
   return {
