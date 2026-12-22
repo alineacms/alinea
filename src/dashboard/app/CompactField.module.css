@@ -142,3 +142,32 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.CompactField[data-wrap] {
+  .CompactField-text,
+  .CompactField-json {
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+  }
+}
+
+.CompactField[data-wrap='clamp'] {
+  .CompactField-text,
+  .CompactField-json {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+}
+
+.CompactField[data-wrap='full'] {
+  .CompactField-items,
+  .CompactField-record {
+    flex-wrap: wrap;
+  }
+
+  .CompactField-link-label {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}

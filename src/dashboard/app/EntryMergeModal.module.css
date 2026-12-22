@@ -64,41 +64,9 @@
   border-radius: var(--alinea-radius);
 }
 
-.EntryMergeModal-parts {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.EntryMergeModal-part {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-
-  &.is-same {
-    color: var(--alinea-fg-muted);
-  }
-
-  &.is-added,
-  &.is-changed {
-    margin-left: -12px;
-    padding-left: 10px;
-    border-left: 2px solid var(--alinea-primary);
-  }
-
-  &.is-removed {
-    color: var(--alinea-fg-muted);
-    text-decoration: line-through;
-  }
-}
-
-.EntryMergeModal-part-value {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
+.EntryMergeModal-hint {
+  display: block;
+  margin-top: 4px;
+  font-style: normal;
+  line-height: 1.3;
 }

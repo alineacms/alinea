@@ -504,16 +504,20 @@ function stableStringify(value: unknown): string {
 export interface RichTextFieldCompactViewProps<Blocks extends Schema> {
   field: CoreRichTextField<Blocks, RichTextOptions<Blocks>>
   value: TextDoc<Blocks>
+  /** Wraps the text instead of cutting it off after one line */
+  wrap?: 'clamp' | 'full'
 }
 
 export function RichTextFieldCompactView<Blocks extends Schema>({
-  value
+  value,
+  wrap
 }: RichTextFieldCompactViewProps<Blocks>) {
   const text = previewText(value)
   return (
     <span
       className={styles.RichTextFieldCompactView()}
       data-empty={text ? undefined : 'true'}
+      data-wrap={wrap}
     >
       {text || '-'}
     </span>
@@ -522,8 +526,14 @@ export function RichTextFieldCompactView<Blocks extends Schema>({
 
 function previewText(value: unknown): string {
   if (typeof value === 'string') return value
-  if (Array.isArray(value))
-    return value.map(previewText).filter(Boolean).join(' ')
+  if (Array.isArray(value)) {
+    // Differently formatted text runs on, paragraphs do not
+    const inline = value.every(item => isRecord(item) && item._type === 'text')
+    return value
+      .map(previewText)
+      .filter(Boolean)
+      .join(inline ? '' : ' ')
+  }
   if (!isRecord(value)) return ''
   return [previewText(value.text), previewText(value.content)]
     .filter(Boolean)

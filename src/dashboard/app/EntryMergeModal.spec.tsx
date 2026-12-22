@@ -1,5 +1,6 @@
 import {expect, test} from '@playwright/experimental-ct-react'
 import {
+  EveryField,
   LinksAndImages,
   ListsAndRichText,
   ManyFields,
@@ -24,7 +25,7 @@ test('resolves fields both editors changed', async ({mount, page}) => {
   await expect(body.getByRole('radio')).toHaveCount(2)
   await expect(body.getByRole('radio', {name: 'Yours'})).toBeChecked()
   const sections = page.getByRole('radiogroup', {name: 'Sections'})
-  await expect(sections.getByText('3 items')).toHaveCount(2)
+  await expect(sections.getByText('1 added · 1 removed')).toBeVisible()
   await page.getByRole('button', {name: 'Apply and save draft'}).click()
   await expect(page.locator('pre')).toHaveText(
     '{"title":"theirs","body":"yours","sections":"merge"}'
@@ -50,7 +51,7 @@ test('reviews the changes to a list and goes back', async ({mount, page}) => {
   await expect(page.getByRole('heading', {name: 'Sections'})).toBeVisible()
   const yours = page.getByRole('region', {name: 'Yours'})
   await expect(
-    yours.getByRole('listitem').filter({hasText: 'Opening hours'})
+    yours.getByRole('listitem').filter({hasText: 'Opening hours'}).first()
   ).toContainText('Changed')
   const theirs = page.getByRole('region', {name: "Sam's"})
   await expect(
@@ -102,4 +103,26 @@ test('renders values through their fields', async ({mount, page}) => {
   const related = page.getByRole('radiogroup', {name: 'Related pages'})
   await expect(related.getByRole('radio')).toHaveCount(3)
   await expect(related.getByText('Contact')).toBeVisible()
+})
+
+test('reviews rich text and changes within rows', async ({mount, page}) => {
+  await mount(<EveryField />)
+  const review = (field: string) =>
+    page
+      .getByRole('listitem')
+      .filter({has: page.getByRole('radiogroup', {name: field})})
+      .getByRole('button', {name: 'Review changes'})
+      .click()
+  await review('Article')
+  const yours = page.getByRole('region', {name: 'Yours'})
+  const theirs = page.getByRole('region', {name: "Sam's"})
+  await expect(yours.getByText('Monday', {exact: true})).toHaveCSS(
+    'font-weight',
+    /[67]00/
+  )
+  await expect(theirs.getByText('Ferns on a shelf')).toBeVisible()
+  await page.getByRole('button', {name: 'All fields'}).click()
+  await review('Questions')
+  await expect(yours.getByText('Longer in december.')).toBeVisible()
+  await expect(theirs.getByText('Moved')).toBeVisible()
 })

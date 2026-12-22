@@ -1,5 +1,4 @@
 import {
-  Badge,
   Button,
   Heading,
   RadioGroup,
@@ -7,12 +6,8 @@ import {
   Text,
   Timestamp
 } from '#/components.js'
-import {Field} from '#/core/Field.js'
-import {ListField, ListFieldBase} from '#/core/field/ListField.js'
-import {RecordField} from '#/core/field/RecordField.js'
 import {RichTextField} from '#/core/field/RichTextField.js'
-import {Type} from '#/core/Type.js'
-import {entries, isEmptyValue, isRecord} from '#/core/util/Objects.js'
+import {isEmptyValue, isRecord} from '#/core/util/Objects.js'
 import styler from '@alinea/styler'
 import {useState} from 'react'
 import type {
@@ -20,18 +15,15 @@ import type {
   EntryMergeField,
   MergeChoice
 } from '../atoms/entryMerge.js'
-import {equal} from '../atoms/ReactiveNode.js'
+import {mergeChanges} from '../atoms/mergeChanges.js'
 import {
   IcRoundArrowBack,
   IcRoundCheck,
   IcRoundChevronRight,
   IcRoundSave
 } from '../icons.js'
-import {
-  CompactField,
-  type CompactFieldContext,
-  CompactRecordFields
-} from './CompactField.js'
+import {CompactField, type CompactFieldContext} from './CompactField.js'
+import {changesSummary, EntryMergeChanges} from './EntryMergeChanges.js'
 import css from './EntryMergeModal.module.css'
 import {
   DashboardModal,
@@ -140,7 +132,7 @@ function EntryMergeDialog({
                 <li key={field.key} className={styles.EntryMergeModal.field()}>
                   <div className={styles.EntryMergeModal.field.header()}>
                     <Text weight="medium">{field.label}</Text>
-                    {!field.simple && (
+                    {canReview(field) && (
                       <Button
                         variant="link"
                         size="sm"
@@ -230,7 +222,11 @@ function EntryMergeChoices({
       {!field.simple && (
         <RadioGroupItem
           value="merge"
-          description="Yours is kept where you changed the same part"
+          description={
+            <span className={styles.EntryMergeModal.hint()}>
+              Yours is kept where you changed the same part
+            </span>
+          }
         >
           Combine both
         </RadioGroupItem>
@@ -243,7 +239,7 @@ interface EntryMergeDetailProps extends EntryMergeChoicesProps {
   onBack(): void
 }
 
-/** The rows or paragraphs each editor changed in a list or rich text */
+/** The rows, paragraphs or text each editor changed in a field */
 function EntryMergeDetail({onBack, ...props}: EntryMergeDetailProps) {
   const {field, context, theirLabel} = props
   return (
@@ -287,27 +283,14 @@ interface EntryMergeSideProps {
   value: unknown
 }
 
-const changeLabel = {added: 'Added', changed: 'Changed', removed: 'Removed'}
-
 function EntryMergeSide({field, context, title, value}: EntryMergeSideProps) {
   return (
     <section aria-label={title} className={styles.EntryMergeModal.side()}>
       <Text weight="medium">{title}</Text>
-      <ul className={styles.EntryMergeModal.parts()}>
-        {changes(field, field.base, value).map(part => (
-          <li
-            key={`${part.state}-${part.id}`}
-            className={styles.EntryMergeModal.part({[part.state]: true})}
-          >
-            <span className={styles.EntryMergeModal.part.value()}>
-              <EntryMergePart part={part} context={context} />
-            </span>
-            {part.state !== 'same' && (
-              <Badge size="sm">{changeLabel[part.state]}</Badge>
-            )}
-          </li>
-        ))}
-      </ul>
+      <EntryMergeChanges
+        changes={mergeChanges(field.field, field.base, value)}
+        context={{...context, wrap: 'full'}}
+      />
     </section>
   )
 }
@@ -323,116 +306,45 @@ function EntryMergeValue({field, context, value}: EntryMergeValueProps) {
     return (
       <span className={styles.EntryMergeModal.value({empty: true})}>Empty</span>
     )
-  return (
-    <span className={styles.EntryMergeModal.value()}>
-      {field.field ? (
-        <CompactField field={field.field} value={value} {...context} />
-      ) : (
-        String(value)
-      )}
-    </span>
+  // Lists and objects can look the same on both sides, count what changed
+  const hasParts = !field.simple || field.field instanceof RichTextField
+  const summary =
+    hasParts && changesSummary(mergeChanges(field.field, field.base, value))
+  const hint = summary && (
+    <span className={styles.EntryMergeModal.hint()}>{summary}</span>
   )
-}
-
-/** A row, block or property of a field's value and the field rendering it */
-interface Part {
-  id: string
-  value: unknown
-  label?: string
-  field?: Field
-  /** Rendered with its row type's fields */
-  row?: Type
-}
-
-interface Change extends Part {
-  state: 'same' | 'added' | 'changed' | 'removed'
-}
-
-interface EntryMergePartProps {
-  part: Part
-  context: CompactFieldContext
-}
-
-function EntryMergePart({part, context}: EntryMergePartProps) {
-  if (part.row && isRecord(part.value))
-    return (
-      <>
-        <Badge size="sm">{Type.label(part.row)}</Badge>{' '}
-        <CompactRecordFields
-          fields={Type.fields(part.row)}
-          value={part.value}
-          {...context}
-        />
-      </>
-    )
+  const isLinks = Array.isArray(value) && value.every(isLink)
+  if (hint && !isLinks && !(field.field instanceof RichTextField)) return hint
   return (
     <>
-      {part.label && <Text weight="medium">{part.label}: </Text>}
-      {part.field ? (
-        <CompactField field={part.field} value={part.value} {...context} />
-      ) : (
-        String(part.value ?? '')
-      )}
+      <span className={styles.EntryMergeModal.value()}>
+        {field.field ? (
+          <CompactField
+            field={field.field}
+            value={value}
+            {...context}
+            wrap="clamp"
+          />
+        ) : (
+          String(value)
+        )}
+      </span>
+      {hint}
     </>
   )
 }
 
-/** The parts of a value as its field stores them */
-function parts(field: Field | undefined, value: unknown): Array<Part> {
-  if (field instanceof ListField && Array.isArray(value)) {
-    const schema = Field.options(field).schema as Record<string, Type>
-    return value.map((row, index) => ({
-      id: rowId(row, index),
-      value: row,
-      row: isRecord(row) ? schema[row._type as string] : undefined
-    }))
-  }
-  if (
-    (field instanceof ListFieldBase || field instanceof RichTextField) &&
-    Array.isArray(value)
+function isLink(value: unknown) {
+  return isRecord(value) && ('_entry' in value || '_url' in value)
+}
+
+/** Values the cards can not show in full or that hide what changed in them */
+function canReview(field: EntryMergeField) {
+  if (!field.simple || field.field instanceof RichTextField) return true
+  return [field.yours, field.theirs].some(
+    value =>
+      Array.isArray(value) ||
+      (typeof value === 'string' && value.length > 80) ||
+      (isRecord(value) && !('_type' in value))
   )
-    return value.map((item, index) => ({
-      id: rowId(item, index),
-      value: [item],
-      field
-    }))
-  if (field instanceof RecordField && isRecord(value)) {
-    const fields = Type.fields(Field.options(field).fields as Type)
-    return entries(fields)
-      .filter(([, inner]) => !Field.options(inner).hidden)
-      .map(([key, inner]) => ({
-        id: key,
-        value: value[key],
-        label: Field.label(inner),
-        field: inner
-      }))
-  }
-  return [{id: '', value, field}]
-}
-
-function rowId(row: unknown, index: number) {
-  return isRecord(row) && typeof row._id === 'string' ? row._id : `${index}`
-}
-
-/** The parts of a value compared to the value it was edited from */
-function changes(
-  field: EntryMergeField,
-  base: unknown,
-  value: unknown
-): Array<Change> {
-  const before = parts(field.field, base)
-  const after = parts(field.field, value)
-  const byId = new Map(before.map(part => [part.id, part]))
-  const ids = new Set(after.map(part => part.id))
-  return [
-    ...after.map((part): Change => {
-      const previous = byId.get(part.id)
-      if (!previous) return {...part, state: 'added'}
-      const same = equal(previous.value, part.value)
-      return {...part, state: same ? 'same' : 'changed'}
-    }),
-    ...before
-      .filter(part => !ids.has(part.id))
-      .map((part): Change => ({...part, state: 'removed'}))
-  ]
 }

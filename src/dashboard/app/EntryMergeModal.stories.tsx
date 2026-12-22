@@ -4,6 +4,7 @@ import {
   type EntryMergeLink,
   entryMerge
 } from '#/dashboard/atoms/entryMerge.js'
+import type {Type} from '#/core/Type.js'
 import {StoryProvider} from '#/dashboard/StoryProvider.js'
 import {Config, Field} from '#/index.js'
 import {useState} from 'react'
@@ -74,12 +75,13 @@ interface Scenario {
   loaded: Values
   mine: Values
   theirs: Values
+  type?: Type
 }
 
 /** A merge where both changed each field mine sets */
-function scenario({loaded, mine, theirs}: Scenario): EntryMerge {
+function scenario({loaded, mine, theirs, type = Page}: Scenario): EntryMerge {
   return entryMerge({
-    type: Page,
+    type,
     loaded,
     mine: {...loaded, ...mine},
     theirs: {...loaded, ...theirs},
@@ -207,6 +209,164 @@ const longValues = scenario({
   }
 })
 
+const Faq = Config.type('Question', {
+  fields: {
+    question: Field.text('Question'),
+    category: Field.select('Category', {
+      options: {shipping: 'Shipping', payment: 'Payment'}
+    }),
+    link: Field.link('Read more'),
+    open: Field.check('Open by default'),
+    answer: Field.richText('Answer'),
+    steps: Field.list('Steps', {schema: {Section}})
+  }
+})
+
+const localise = Field.localiser({locales: ['en', 'nl']})
+
+const Everything = Config.document('Everything', {
+  fields: {
+    code: Field.code('Code'),
+    date: Field.date('Date'),
+    time: Field.time('Time'),
+    size: Field.select('Size', {options: {s: 'Small', l: 'Large'}}),
+    tags: Field.select.multiple('Tags', {
+      options: {
+        sale: 'Sale',
+        spring: 'Spring',
+        plants: 'Plants',
+        pots: 'Pots',
+        trees: 'Trees'
+      }
+    }),
+    data: Field.json('Data'),
+    address: Field.object('Address', {
+      fields: {
+        street: Field.text('Street'),
+        city: Field.text('City'),
+        country: Field.text('Country'),
+        phone: Field.text('Phone')
+      }
+    }),
+    slogan: localise(Field.text('Slogan')),
+    gallery: Field.image.multiple('Gallery'),
+    faq: Field.list('Questions', {schema: {Faq}}),
+    article: Field.richText('Article', {schema: {Section}})
+  }
+})
+
+const steps = [section(1, 'Order'), section(2, 'Pay')]
+const question = {
+  _id: 'q1',
+  _index: 'a1',
+  _type: 'Faq',
+  question: 'How long does delivery take?',
+  category: 'shipping',
+  link: entry('more', 'shop'),
+  open: false,
+  answer: paragraphs('Two days.'),
+  steps
+}
+const payment = {
+  ...question,
+  _id: 'q2',
+  _index: 'a2',
+  question: 'How can I pay?'
+}
+const heading = {
+  _type: 'heading',
+  level: 2,
+  content: [{_type: 'text', text: 'Spring sale'}]
+}
+const [first, second] = paragraphs('It starts Monday.', 'Come early.')
+const bold = {
+  _type: 'paragraph',
+  content: [
+    {_type: 'text', text: 'It starts '},
+    {_type: 'text', text: 'Monday', marks: [{_type: 'bold'}]},
+    {_type: 'text', text: ', see '},
+    {
+      _type: 'text',
+      text: 'the shop',
+      marks: [{_type: 'link', _id: 'a', _link: 'entry', _entry: 'shop'}]
+    },
+    {_type: 'text', text: '.'}
+  ]
+}
+const list = {
+  _type: 'bulletList',
+  content: ['Plants', 'Pots'].map(text => ({
+    _type: 'listItem',
+    content: paragraphs(text)
+  }))
+}
+const picture = (id: string, target: string) => ({
+  _id: id,
+  _index: `a${id}`,
+  _type: 'image',
+  _entry: target
+})
+
+const everyField = scenario({
+  type: Everything,
+  loaded: {
+    code: 'const a = 1',
+    date: '2026-12-01',
+    time: '09:00',
+    size: 's',
+    tags: ['sale'],
+    data: {a: 1},
+    address: {street: 'Main street 1', city: 'Ghent', phone: '09 123'},
+    slogan: {en: 'Plants', nl: 'Planten'},
+    gallery: [picture('1', 'tulips')],
+    faq: [question, payment],
+    article: [heading, first, section(1, 'A block'), second]
+  },
+  mine: {
+    code: 'const a = 2\nconst b = 3',
+    date: '2026-12-24',
+    time: '10:30',
+    size: 'l',
+    tags: ['sale', 'spring', 'plants', 'pots', 'trees'],
+    data: {a: 2},
+    address: {street: 'Main street 1', city: 'Ghent', phone: '09 999'},
+    slogan: {en: 'Plants', nl: 'Mijn planten'},
+    gallery: [picture('1', 'tulips'), picture('2', 'ferns')],
+    faq: [
+      {
+        ...question,
+        open: true,
+        answer: paragraphs('Two days.', 'Longer in december.'),
+        steps: [...steps, section(3, 'Wait')]
+      },
+      payment
+    ],
+    article: [heading, bold, section(1, 'My block'), second]
+  },
+  theirs: {
+    code: '',
+    date: null,
+    time: '11:00',
+    size: null,
+    tags: ['trees'],
+    data: null,
+    address: {street: 'Main street 1', city: 'Ghent', phone: ''},
+    slogan: {en: 'Plants', nl: 'Onze planten'},
+    gallery: [picture('2', 'ferns')],
+    faq: [
+      {...payment, _index: 'a0'},
+      {...question, answer: paragraphs('Three days.')}
+    ],
+    article: [
+      heading,
+      list,
+      first,
+      {_type: 'image', _entry: 'ferns', _link: 'image'},
+      second
+    ]
+  }
+})
+
 interface MergeStoryProps {
   merge: EntryMerge
   publish?: boolean
@@ -244,6 +404,11 @@ export function ListsAndRichText() {
 
 export function LinksAndImages() {
   return <MergeStory merge={linksAndImages} />
+}
+
+/** The other kinds of fields, with changes within rows and rich text */
+export function EveryField() {
+  return <MergeStory merge={everyField} />
 }
 
 export function ManyFields() {
