@@ -217,10 +217,15 @@ export function Form({
   const [values, setValues] = useState(() => initialValues(definition, items))
   // Before the rules see the answers, so the server, which sees them, does
   // not hold the visitor to inputs the form never showed
+  const applied = useRef('{}')
   useEffect(() => {
     const found = addressValues(defined)
-    if (Object.keys(found).length === 0) return
-    setAddress(found)
+    // A refresh of the page queries the form again, what the visitor picked
+    // since stays
+    const next = JSON.stringify(found)
+    if (next === applied.current) return
+    applied.current = next
+    setAddress(current => ({...current, ...found}))
     setValues(current => ({...current, ...found}))
   }, [defined])
   const state = useMemo(
@@ -325,6 +330,7 @@ export function Form({
     ),
     state,
     repeat,
+    address,
     placeholderLabels,
     scope: topScope
   }
@@ -466,6 +472,7 @@ interface FormItemViewProps {
   labels: FormLabels
   errors: Record<string, string>
   state: FormState
+  address: StartValues
   repeat: RepeatActions
   placeholderLabels: boolean
   scope: FormScope
@@ -477,6 +484,7 @@ function FormItemView({
   labels,
   errors,
   state,
+  address,
   repeat,
   placeholderLabels,
   scope
@@ -490,6 +498,7 @@ function FormItemView({
         labels={labels}
         errors={errors}
         state={state}
+        address={address}
         repeat={repeat}
         placeholderLabels={placeholderLabels}
       />
@@ -509,9 +518,9 @@ function FormItemView({
     placeholderLabel: placeholderLabels && takesPlaceholder(item),
     views
   }
-  // Controls read their initial value once: choices the address selects after
+  // Controls read their initial value once: those the address answers after
   // the first render start over with it
-  const start = item.choices && String(item.initialValue)
+  const start = String(address[name])
   const Custom = (views as Record<string, unknown>)[item.type]
   if (typeof Custom === 'function') {
     const View = Custom as ComponentType<FormInputViewProps>
@@ -545,6 +554,7 @@ interface FormSectionProps {
   labels: FormLabels
   errors: Record<string, string>
   state: FormState
+  address: StartValues
   repeat: RepeatActions
   placeholderLabels: boolean
 }
@@ -555,10 +565,19 @@ function FormSection({
   labels,
   errors,
   state,
+  address,
   repeat,
   placeholderLabels
 }: FormSectionProps) {
-  const context = {views, labels, errors, state, repeat, placeholderLabels}
+  const context = {
+    views,
+    labels,
+    errors,
+    state,
+    address,
+    repeat,
+    placeholderLabels
+  }
   const {key} = section
   if (!section.repeat || !key)
     return part(views.section, 'fieldset', {'data-section': section.type}, [

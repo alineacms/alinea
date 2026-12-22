@@ -277,6 +277,26 @@ test('choices start with the options the address names by their key', () => {
       ['message', ''],
       ['outlet', '']
     ])
+    // What the visitor picks stays when the page queries the form again or
+    // passes other values, for the rules as well
+    happyDOM.setURL('http://localhost/?topic=press')
+    const form = () => queried(structuredClone(contact))
+    const {container, rerender} = render(<Form form={form()} />)
+    const topic = () =>
+      container.querySelector<HTMLSelectElement>('[name=topic]')!
+    const outlet = () => container.querySelector('[name=outlet]')
+    expect(outlet()).not.toBeNull()
+    fireEvent.change(topic(), {target: {value: 'jobs'}})
+    for (const values of [undefined, {topic: 'other'}]) {
+      rerender(<Form form={form()} values={values} />)
+      expect(topic().value).toBe('jobs')
+      expect(outlet()).toBeNull()
+    }
+    // A link to the same page selects another option
+    happyDOM.setURL('http://localhost/?topic=other')
+    rerender(<Form form={form()} />)
+    expect(topic().value).toBe('other')
+    cleanup()
     // Not an option
     expect(answersAt('?topic=gone')).toEqual([
       ['topic', 'other'],
