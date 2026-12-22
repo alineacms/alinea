@@ -7,8 +7,8 @@ import {tab, tabs} from '#/field/tabs.js'
 const formTypes = new WeakMap<Type, Type>()
 
 /**
- * The type an entry's form renders: a type that is not a document (documents
- * add their own tabs) shows its fields in a Content tab, followed by its tabs.
+ * The type an entry's form renders: a type with tabs shows its fields in a
+ * Content tab, followed by its tabs.
  */
 export function entryForm(entryType: Type): Type {
   const extraTabs = Type.tabs(entryType)

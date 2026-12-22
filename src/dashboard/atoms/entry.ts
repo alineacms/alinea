@@ -5,12 +5,18 @@ import type {EntryReference} from '#/core/db/EntryReference.js'
 import {Entry, EntryStatus, entryStatuses} from '#/core/Entry.js'
 import type {Order} from '#/core/Graph.js'
 import {createRecord, parseRecord} from '#/core/EntryRecord.js'
+import {
+  EntrySchedule,
+  type ScheduleAction,
+  type ScheduleStatus
+} from '#/core/EntrySchedule.js'
 import {Field} from '#/core/Field.js'
 import {getRoot, getType, getWorkspace} from '#/core/Internal.js'
 import {mediaAltText} from '#/core/media/MediaAltField.js'
 import {MediaLocation} from '#/core/media/MediaLocation.js'
 import {FileData} from '#/core/media/MediaTypes.js'
 import {Permission} from '#/core/Role.js'
+import type {EntryShare} from '#/core/Share.js'
 import {Root} from '#/core/Root.js'
 import {createFilePatch} from '#/core/source/FilePatch.js'
 import {Type, type EntryDefaultView} from '#/core/Type.js'
@@ -28,15 +34,27 @@ import {encodePreviewPayload} from '#/preview/PreviewPayload.js'
 import {parents} from '#/query.js'
 import {Atom, atom, Getter} from 'jotai'
 import {unwrap} from 'jotai/utils'
-import {clientAtom, configAtom, graphAtom, localAtom} from './core.js'
+import {
+  clientAtom,
+  configAtom,
+  graphAtom,
+  handlerUrlAtom,
+  localAtom
+} from './core.js'
 import type {ResolvedEditorImage} from './editor.js'
 import {entryRevisionAtom, shaAtom} from './graph.js'
 import {getPreviewToken, retryPreviewToken} from './preview.js'
 import {ReactiveNode, rebasedEdits} from './ReactiveNode.js'
 import {requestUploadsAtom} from './upload.js'
-import {policyAtom, userAtom} from './user.js'
+import {canShareEntriesAtom, policyAtom, userAtom} from './user.js'
 import {atomWithPending, dispense, loader} from './utils.js'
 import {keptEditsAtom} from './version.js'
+
+export interface EntryScheduling {
+  action: ScheduleAction
+  /** Unknown when the backend could not tell */
+  status?: ScheduleStatus
+}
 
 interface EntryData {
   id: string
@@ -314,9 +332,14 @@ export class EntryLocaleAtoms {
     // An old URL belongs to the language it was published in
     if (isUntranslated && data) data = dataWithoutAliases(data)
     if (isUntranslated && data && this.requestedLocale) {
-      // Shared values are saved to every language, their links stay as they are
-      const shared = Type.sharedData(type, data) ?? {}
-      const own = fromEntries(entries(data).filter(([key]) => !(key in shared)))
+      // Shared values are saved to every language, their links stay as they
+      // are. Fields nested in an object localize their own links.
+      const own = fromEntries(
+        entries(data).filter(([key]) => {
+          const field = Type.field(type, key)
+          return !field || !Field.options(field).shared
+        })
+      )
       const linkIds = new Set(
         Type.references(type, own)
           .filter(reference => reference.linkType === 'entry')
@@ -358,6 +381,28 @@ export class EntryLocaleAtoms {
         : undefined
     return new ReactiveNode<object>(value, readOnly, edited)
   }
+  /**
+   * Brings the edits up to date with this language as it is saved now, eg.
+   * after saving another language wrote its shared fields into this one.
+   * Edits made since keep their changes.
+   */
+  refreshEditing = atom(null, async (get, set) => {
+    const editNode = await get(this.editNode)
+    if (editNode.readOnly || get(this.untranslated)) return
+    const entry = get(this.preferredEntry)
+    if (!entry.active) return
+    const config = get(configAtom)
+    const type = config.schema[entry.type]
+    if (!type) return
+    const saved = Type.withInitialValue(
+      type,
+      {...Type.initialValue(type), ...entry.data},
+      {fieldI18n: Config.fieldI18n(config, entry.workspace, entry.root)}
+    )
+    const checkpoint = get(editNode.checkpoint)
+    if (JSON.stringify(checkpoint) === JSON.stringify(saved)) return
+    set(editNode.rebase, {checkpoint, saved})
+  })
   richTextImages = atom(async get => {
     const entry = await get(this.selectedEntry)
     const config = get(configAtom)
@@ -443,13 +488,8 @@ export class EntryLocaleAtoms {
       Array.from(versions.values()).find(version => version.active)?.url ??
       versions.values().next().value?.url
     if (!targetUrl) return undefined
-    const config = get(configAtom)
     try {
-      const base = new URL(
-        Config.handlerUrl(config),
-        Config.baseUrl(config) ??
-          (typeof location === 'undefined' ? 'http://localhost' : location.href)
-      )
+      const base = new URL(get(handlerUrlAtom))
       const previewToken = await getPreviewToken(get(clientAtom))
       if (!previewToken) return undefined
       base.searchParams.set('preview', previewToken)
@@ -716,6 +756,68 @@ export class EntryLocaleAtoms {
       status: 'archived'
     })
   })
+  /**
+   * When the draft is published and the published version unpublished, none
+   * with scheduling off
+   */
+  schedules = atom(get => {
+    if (!get(configAtom).enableScheduling) return {}
+    const versions = get(this.versions)
+    const draft = versions.get('draft')
+    const published = versions.get('published')
+    return {
+      publish: draft && EntrySchedule.read(draft.data, 'publish'),
+      unpublish: published && EntrySchedule.read(published.data, 'unpublish')
+    }
+  })
+  /**
+   * Editors can share the site preview of the latest draft with a link,
+   * entries without one have nothing to show
+   */
+  canShare = atom(async get => {
+    if (get(this.entry.preview) !== true) return false
+    if (!(await get(canShareEntriesAtom))) return false
+    return get(policyAtom).get(this.#activeEntry(get)).update
+  })
+  #changedShare = atom<{share: EntryShare | undefined}>()
+  /** The link that shares the latest draft, if it is shared */
+  shareReady = atom(async get => {
+    const changed = get(this.#changedShare)
+    if (changed) return changed.share
+    return get(clientAtom).getShare(this.entry.id, this.requestedLocale)
+  })
+  #share = unwrap(this.shareReady, previous => previous)
+  /** The loaded link, set when the share dialog changes it */
+  share = atom(
+    get => get(this.#share),
+    (_get, set, share: EntryShare | undefined) => {
+      set(this.#changedShare, {share})
+    }
+  )
+  /** The schedule the dialog sets, with how the scheduled task is doing */
+  scheduling = atom<EntryScheduling | undefined>(undefined)
+  /** Open the schedule dialog once the status of the task is known */
+  openScheduling = atom(null, async (get, set, action: ScheduleAction) => {
+    const status = await get(clientAtom)
+      .scheduleStatus?.()
+      .catch(() => undefined)
+    set(this.scheduling, {action, status})
+  })
+  /** Set or clear (with null) when a version changes status on its own */
+  schedule = atom(
+    null,
+    async (get, _set, action: ScheduleAction, at: Date | null) => {
+      const entry = this.#activeEntry(get)
+      get(policyAtom).assert(Permission.Publish, entry)
+      await get(graphAtom).schedule({
+        id: this.entry.id,
+        locale: this.requestedLocale,
+        action,
+        at,
+        user: get(userAtom)
+      })
+    }
+  )
   replaceFile = atom(null, async (get, set, file: File) => {
     const entry = this.#activeEntry(get)
     const policy = get(policyAtom)
@@ -819,6 +921,8 @@ export class EntryAtoms {
     get(this.data).parents.some(parent => parent.status === 'draft')
   )
   fieldI18n = atom(get => get(this.#settings).fieldI18n)
+  /** The locales of the root of the entry, none outside an i18n root */
+  rootLocales = atom(get => get(this.#settings).locales)
   preview = atom(get => get(this.#settings).preview)
   translationSourceLocales = atom(get => {
     const data = get(this.data)

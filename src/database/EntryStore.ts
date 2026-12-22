@@ -9,6 +9,7 @@ import {hashBlob} from '#/core/source/GitUtils.js'
 import {OverlaySource} from '#/core/source/OverlaySource.js'
 import {ReadonlyTree} from '#/core/source/Tree.js'
 import type {Entry} from '#/core/Entry.js'
+import type {EntryPreview} from '#/core/Preview.js'
 import type {AnyQueryResult, GraphQuery} from '#/core/Graph.js'
 import {createRecord} from '#/core/EntryRecord.js'
 import {seedMutations} from '#/core/EntrySeed.js'
@@ -111,19 +112,21 @@ export class EntryStore
     const {preview, ...withoutPreview} = query
     if (!preview || !('entry' in preview)) return this.database.resolve(query)
     return this.#previewQueue.run(() =>
-      this.#resolvePreview(preview.entry, withoutPreview as Query)
+      this.#resolvePreview(preview, withoutPreview as Query)
     )
   }
 
   /** Resolve with the entry's record at its file path. */
   async #resolvePreview<Query extends GraphQuery>(
-    entry: Entry,
+    {entry, asPublished = false}: EntryPreview,
     query: Query
   ): Promise<AnyQueryResult<Query>> {
     // Previews leave out archived entries, except the one being viewed: it
-    // shows as published
-    const archived = entry.status === 'archived'
-    const status = archived ? 'published' : entry.status
+    // shows as published. A shared draft shows as published too, in place
+    // of the published version.
+    const moved =
+      entry.status === 'archived' || (asPublished && entry.status === 'draft')
+    const status = moved ? 'published' : entry.status
     const contents = JSON.stringify(createRecord(entry, status), null, 2)
     const revision = await this.database.getRevision()
     const tree = await this.source.getTree()
@@ -132,7 +135,8 @@ export class EntryStore
       tree.sha,
       entry.filePath,
       entry.fileHash,
-      contents
+      contents,
+      moved
     ])
     if (this.#preview?.applied === applied)
       return this.#preview.database.resolve(query)
@@ -140,7 +144,7 @@ export class EntryStore
     const blob = new TextEncoder().encode(contents)
     await source.applyChanges({
       fromSha: tree.sha,
-      changes: archived
+      changes: moved
         ? [
             // The dashboard sends a row it built again, with a hash of its
             // own rather than the sha of the file

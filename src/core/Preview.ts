@@ -7,7 +7,17 @@ export interface PreviewPayload {
   payload: string
 }
 
-export type PreviewRequest = PreviewPayload | {entry: Entry}
+export interface EntryPreview {
+  entry: Entry
+  /**
+   * Show the entry as its published version, as a share link shows the
+   * latest draft of an entry to visitors who see the rest of the site
+   * published
+   */
+  asPublished?: boolean
+}
+
+export type PreviewRequest = PreviewPayload | EntryPreview
 
 export interface PreviewUpdate {
   locale: string | null

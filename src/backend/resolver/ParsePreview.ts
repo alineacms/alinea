@@ -1,7 +1,11 @@
 import {JsonLoader} from '#/backend/loader/JsonLoader.js'
 import {Entry} from '#/core/Entry.js'
 import {createRecord, parseRecord} from '#/core/EntryRecord.js'
-import type {PreviewRequest, PreviewUpdate} from '#/core/Preview.js'
+import type {
+  EntryPreview,
+  PreviewRequest,
+  PreviewUpdate
+} from '#/core/Preview.js'
 import {applyFilePatch} from '#/core/source/FilePatch.js'
 import {trace} from '#/core/Trace.js'
 import {createEntryRow} from '#/core/util/EntryRows.js'
@@ -10,11 +14,7 @@ import type {Graph} from '#/core/Graph.js'
 
 const decoder = new TextDecoder()
 
-export interface DecodedEntryPreview {
-  entry: Entry
-}
-
-export type DecodedPreviewRequest = PreviewUpdate | DecodedEntryPreview
+export type DecodedPreviewRequest = PreviewUpdate | EntryPreview
 
 export async function decodePreviewRequest(
   preview: PreviewRequest

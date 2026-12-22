@@ -487,6 +487,63 @@ test('previews leave out archived entries unless viewing one', async () => {
   }
 })
 
+test('a shared draft shows in place of its published entry', async () => {
+  const {store} = await createForkableStore()
+  try {
+    await createPages(store, id => `Published ${id}`)
+    await store.mutate([
+      {
+        op: 'create',
+        id: 'page',
+        type: 'Page',
+        locale: null,
+        data: {title: 'Draft page'},
+        status: 'draft'
+      },
+      {
+        op: 'create',
+        id: 'unpublished',
+        type: 'Page',
+        locale: null,
+        data: {title: 'Unpublished'},
+        status: 'draft'
+      }
+    ])
+    const titles = async (shared?: Entry) =>
+      (
+        await store.find({
+          status: 'published',
+          select: Entry.title,
+          preview: shared && {entry: shared, asPublished: true}
+        })
+      ).sort()
+    const published = ['Published other', 'Published page', 'Published third']
+    expect(await titles()).toEqual(published)
+    const draft = await store.get({id: 'page', select: Entry, status: 'draft'})
+    // Other drafts stay hidden
+    expect(await titles(draft)).toEqual([
+      'Draft page',
+      'Published other',
+      'Published third'
+    ])
+    const unpublished = await store.get({
+      id: 'unpublished',
+      select: Entry,
+      status: 'draft'
+    })
+    expect(await titles(unpublished)).toEqual([...published, 'Unpublished'])
+    // Without asking for it a draft previews as a draft
+    const previewed = await store.find({
+      status: 'published',
+      select: Entry.title,
+      preview: {entry: draft}
+    })
+    expect(previewed.sort()).toEqual(published)
+  } finally {
+    await store.close()
+  }
+})
+
 /** Rows of a preview through an overlay created for it alone. */
 async function referenceRows<Row>(
   store: EntryStore,

@@ -120,7 +120,7 @@
               "content": [
                 {
                   "_type": "text",
-                  "text": "`metadata`: SEO and sharing data, on a separate \"Metadata\" tab. It holds `title`, `description` (at most 160 characters), `openGraph` (`image`, `title`, `description`) and the entry's url `aliases`."
+                  "text": "`metadata`: SEO and sharing data, split over the SEO and Details tabs. It holds `title`, `description` (at most 160 characters), `openGraph` (`image`, `title`, `description`) and the entry's url `aliases`."
                 }
               ]
             }
@@ -134,7 +134,7 @@
       "content": [
         {
           "_type": "text",
-          "text": "The dashboard shows `title`, `path` and your own fields on a \"Document\" tab, and the metadata on a \"Metadata\" tab."
+          "text": "The dashboard shows `title`, `path` and your own fields on a \"Content\" tab, followed by the \"SEO\" and \"Details\" tabs."
         }
       ]
     },
@@ -250,6 +250,33 @@
           "text": "Next to `fields`, a document takes `seo` and `details`: fields added to the SEO and Details tabs. `tabs` adds tabs after the Details tab, see Tabs."
         }
       ]
+    },
+    {
+      "_type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "_type": "text",
+          "text": "Writing it out"
+        }
+      ],
+      "_anchor": "writing-it-out"
+    },
+    {
+      "_type": "paragraph",
+      "content": [
+        {
+          "_type": "text",
+          "text": "`Config.document` is shorthand for `Config.type` with its title and path from `Config.document.fields()` and two tabs, `Config.document.seo()` and `Config.document.details()`. Write the type out to change what the shorthand doesn't offer. Both tabs take extra `fields`, and `seo` takes options for the built-in SEO `title` and `description` fields, the same options as a text field. Here the site appends the brand to every title, so editors who type it themselves are told:"
+        }
+      ]
+    },
+    {
+      "_type": "CodeBlock",
+      "_id": "3N0Sd2RqeXQcOyDBySKUzB33ahi",
+      "code": "import {Config, Field} from 'alinea'\n\nexport const Page = Config.type('Page', {\n  fields: {\n    ...Config.document.fields(),\n    intro: Field.richText('Intro')\n  },\n  tabs: {\n    seo: Config.document.seo({\n      title: {\n        validate: value =>\n          /\\|\\s*brand/i.test(value) ? 'The site adds the brand' : undefined\n      },\n      fields: {keywords: Field.text('Keywords')}\n    }),\n    details: Config.document.details(),\n    analytics: Field.tab('Analytics', {view: '@/views/Analytics'})\n  }\n})",
+      "fileName": "",
+      "language": "tsx"
     },
     {
       "_type": "heading",

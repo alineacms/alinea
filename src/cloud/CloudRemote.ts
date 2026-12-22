@@ -17,7 +17,9 @@ import {
   parseDraftKey
 } from '#/core/Draft.js'
 import type {EntryRecord} from '#/core/EntryRecord.js'
+import type {ScheduleRun} from '#/core/EntrySchedule.js'
 import {HttpError} from '#/core/HttpError.js'
+import type {EntryShare, ShareStore} from '#/core/Share.js'
 import {ShaMismatchError} from '#/core/source/ShaMismatchError.js'
 import {ReadonlyTree, type Tree} from '#/core/source/Tree.js'
 import type {GetBlobsOptions} from '#/core/source/Source.js'
@@ -36,7 +38,10 @@ import {
   verifyCloudHandshake
 } from './CloudHandshake.js'
 
-export class CloudRemote extends OAuth2 implements RemoteConnection {
+export class CloudRemote
+  extends OAuth2
+  implements RemoteConnection, ShareStore
+{
   #context: RequestContext
   #config: Config
 
@@ -61,7 +66,69 @@ export class CloudRemote extends OAuth2 implements RemoteConnection {
   }
 
   async capabilities() {
-    return {users: false}
+    return {users: false, shares: true}
+  }
+
+  async getShare(
+    entryId: string,
+    locale: string | null
+  ): Promise<EntryShare | undefined> {
+    const share = await parseOutcome<EntryShare | null>(
+      fetch(
+        shareUrl({entryId, locale: locale ?? ''}),
+        json({headers: bearer(this.#context)})
+      )
+    )
+    return share ?? undefined
+  }
+
+  async findShare(id: string): Promise<EntryShare | undefined> {
+    const share = await parseOutcome<EntryShare | null>(
+      fetch(shareUrl({id}), json({headers: bearer(this.#context)}))
+    )
+    return share ?? undefined
+  }
+
+  async storeShare(share: EntryShare): Promise<void> {
+    await parseOutcome<unknown>(
+      fetch(
+        cloudConfig.share,
+        json({
+          method: 'PUT',
+          headers: bearer(this.#context),
+          body: JSON.stringify(share)
+        })
+      )
+    )
+  }
+
+  async removeShare(entryId: string, locale: string | null): Promise<void> {
+    await parseOutcome<unknown>(
+      fetch(
+        shareUrl({entryId, locale: locale ?? ''}),
+        json({method: 'DELETE', headers: bearer(this.#context)})
+      )
+    )
+  }
+
+  async logScheduleRun(run: ScheduleRun): Promise<void> {
+    await parseOutcome<unknown>(
+      fetch(
+        cloudConfig.schedule,
+        json({
+          method: 'POST',
+          headers: bearer(this.#context),
+          body: JSON.stringify(run)
+        })
+      )
+    )
+  }
+
+  async lastScheduleRun(): Promise<ScheduleRun | undefined> {
+    const run = await parseOutcome<ScheduleRun | null>(
+      fetch(cloudConfig.schedule, json({headers: bearer(this.#context)}))
+    )
+    return run ?? undefined
   }
 
   async getTreeIfDifferent(sha: string): Promise<ReadonlyTree | undefined> {
@@ -390,6 +457,10 @@ async function read(url: string, init: RequestInit): Promise<Response> {
 
 function validApiKey(apiKey: string | undefined): boolean {
   return Boolean(apiKey?.startsWith('alineapk'))
+}
+
+function shareUrl(params: Record<string, string>) {
+  return `${cloudConfig.share}?${new URLSearchParams(params)}`
 }
 
 function bearer(ctx: AuthedContext | RequestContext) {

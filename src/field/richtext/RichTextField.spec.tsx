@@ -1049,12 +1049,16 @@ test('applies toolbar formatting to the active segment', async ({
   page
 }) => {
   await mount(<RichTextStory />)
+  // The block renders after the text, clicking before it may miss the text
+  // as it moves down
+  await expect(page.locator('[data-richtext-block="true"]')).toBeVisible()
 
   await page
     .locator('.ProseMirror')
     .first()
     .getByText('Before the block.')
     .click()
+  await expect(page.locator('[data-richtext-toolbar="true"]')).toBeVisible()
   await page.keyboard.press('ControlOrMeta+A')
   await page.getByRole('button', {name: 'Bold'}).click()
 
