@@ -92,12 +92,8 @@ test('shows links by where they go', async ({mount, page}) => {
   await expect(link.getByText('Spring sale on example.com')).toBeVisible()
   // Links with the same title still tell apart
   const website = page.getByRole('radiogroup', {name: 'Website'})
-  await expect(
-    website.getByText('https://example.com/shop · Note: Opens in May')
-  ).toBeVisible()
-  await expect(
-    website.getByText('https://shop.example.com · Opens in a new tab')
-  ).toBeVisible()
+  await expect(website.getByText('https://example.com/shop')).toBeVisible()
+  await expect(website.getByText('https://shop.example.com')).toBeVisible()
   const image = page.getByRole('radiogroup', {name: 'Image'})
   await expect(image.getByText('Portrait')).toBeVisible()
   await expect(image.getByRole('deletion')).toHaveCount(2)

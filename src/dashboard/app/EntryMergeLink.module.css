@@ -1,40 +1,54 @@
-.EntryMergeLink {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  min-width: 0;
+/* Keeps the tint of the rows within the rounded corners */
+.EntryMergeLinks {
+  overflow: clip;
 }
 
+.EntryMergeLink {
+  &.is-added {
+    background: color-mix(in oklab, var(--alinea-success) 10%, transparent);
+  }
+
+  &.is-removed {
+    background: color-mix(in oklab, var(--alinea-danger) 7%, transparent);
+  }
+
+  .EntryMergeLink-header {
+    background: none;
+  }
+
+  .EntryMergeLink-title {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .EntryMergeLink-details {
+    padding: 8px;
+  }
+
+  .EntryMergeLink-details-list {
+    gap: 4px 12px;
+    font-size: 12px;
+  }
+}
+
+/* The size of the preview in the rows of a link field */
 .EntryMergeLink-preview {
   flex-shrink: 0;
-  width: 56px;
-  height: 56px;
+  width: 24px;
+  height: 24px;
   border-radius: 6px;
   background: var(--alinea-bg-muted);
   object-fit: contain;
 
-  &.is-removed {
+  .is-removed & {
     opacity: 0.5;
   }
 }
 
-.EntryMergeLink-title {
-  min-width: 0;
-  overflow-wrap: anywhere;
+.EntryMergeLink-mark {
+  text-decoration: none;
 
-  &.is-removed {
-    text-decoration: line-through;
-  }
-}
-
-.EntryMergeLink-details {
-  flex-basis: 100%;
-  color: var(--alinea-fg-muted);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-
-  &.is-removed {
+  .is-removed & {
     text-decoration: line-through;
   }
 }

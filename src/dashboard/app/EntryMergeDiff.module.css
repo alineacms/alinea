@@ -1,6 +1,5 @@
 .EntryMergeDiff,
-.EntryMergeDiff-doc,
-.EntryMergeDiff-links {
+.EntryMergeDiff-doc {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -13,10 +12,6 @@
   font-style: normal;
   line-height: 1.45;
   overflow-wrap: anywhere;
-}
-
-.EntryMergeDiff-links {
-  gap: 4px;
 }
 
 .EntryMergeDiff-part {
@@ -78,8 +73,7 @@
 
     /* The text, not the badge of a type */
     .EntryMergeDiff-line,
-    .EntryMergeDiff-list,
-    .EntryMergeDiff-image-title {
+    .EntryMergeDiff-list {
       text-decoration: line-through;
     }
   }
@@ -139,26 +133,4 @@
 
 .EntryMergeDiff-link-target {
   color: var(--alinea-fg-muted);
-}
-
-.EntryMergeDiff-image {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-}
-
-.EntryMergeDiff-image-preview {
-  display: block;
-  max-width: 100%;
-  height: auto;
-
-  .is-removed & {
-    opacity: 0.5;
-  }
-}
-
-.EntryMergeDiff-image-title {
-  color: var(--alinea-fg-muted);
-  font-size: 12px;
 }

@@ -176,23 +176,29 @@ function EntryMergeDialog({
             </CollapsibleTrigger>
             <CollapsibleContent>
               <ul className={styles.EntryMergeModal.changes()}>
-                {merged.map((change, index) => (
-                  <li
-                    key={pathKey(change.path)}
-                    className={styles.EntryMergeModal.change()}
-                  >
-                    <Text size="sm">
-                      {!equal(change.labels, merged[index - 1]?.labels) &&
-                        change.labels.join(' › ')}
-                    </Text>
-                    <EntryMergeDiff
-                      part={change}
-                      base={change.base}
-                      value={change.value}
-                      context={context}
-                    />
-                  </li>
-                ))}
+                {merged.map((change, index) => {
+                  // Another row of the same list
+                  const continued = equal(
+                    change.labels,
+                    merged[index - 1]?.labels
+                  )
+                  return (
+                    <li
+                      key={pathKey(change.path)}
+                      className={styles.EntryMergeModal.change({continued})}
+                    >
+                      <Text size="sm">
+                        {!continued && change.labels.join(' › ')}
+                      </Text>
+                      <EntryMergeDiff
+                        part={change}
+                        base={change.base}
+                        value={change.value}
+                        context={context}
+                      />
+                    </li>
+                  )
+                })}
               </ul>
             </CollapsibleContent>
           </Collapsible>

@@ -2,7 +2,13 @@ import {Badge} from '#/components.js'
 import {Field} from '#/core/Field.js'
 import {getType} from '#/core/Internal.js'
 import {RichTextField} from '#/core/field/RichTextField.js'
-import {Node, type TextDoc, TextNode, textDoc} from '#/core/TextDoc.js'
+import {
+  type ImageNode,
+  Node,
+  type TextDoc,
+  TextNode,
+  textDoc
+} from '#/core/TextDoc.js'
 import {Type} from '#/core/Type.js'
 import {isEmptyValue, isRecord} from '#/core/util/Objects.js'
 import {CodeField} from '#/field/code/CodeField.js'
@@ -25,7 +31,7 @@ import {
   type NodeChange
 } from '../atoms/mergeDiff.js'
 import {compactFieldText} from './CompactField.js'
-import {EntryMergeLink, isLink} from './EntryMergeLink.js'
+import {EntryMergeLinks, isLink, type LinkValue} from './EntryMergeLink.js'
 import css from './EntryMergeDiff.module.css'
 
 const styles = styler(css)
@@ -126,29 +132,12 @@ function EntryMergeValue({part, base, value, context}: EntryMergeDiffProps) {
     )
   if (hasLinks(base) || hasLinks(value))
     return (
-      <span className={styles.EntryMergeDiff.links()}>
-        {[base]
-          .flat()
-          .filter(isLink)
-          .map((link, index) => (
-            <EntryMergeRemoved key={`removed-${index}`} box>
-              <EntryMergeLink
-                field={field}
-                link={link}
-                context={context}
-                removed
-              />
-            </EntryMergeRemoved>
-          ))}
-        {[value]
-          .flat()
-          .filter(isLink)
-          .map((link, index) => (
-            <EntryMergeAdded key={`added-${index}`} box>
-              <EntryMergeLink field={field} link={link} context={context} />
-            </EntryMergeAdded>
-          ))}
-      </span>
+      <EntryMergeLinks
+        field={field}
+        removed={[base].flat().filter(isLink)}
+        added={[value].flat().filter(isLink)}
+        context={context}
+      />
     )
   return (
     <span
@@ -279,6 +268,14 @@ function EntryMergeNode({change, field, context}: EntryMergeNodeProps) {
         />
       </span>
     )
+  if (node._type === 'image')
+    return (
+      <EntryMergeLinks
+        removed={[before].flatMap(imageLink)}
+        added={[after].flatMap(imageLink)}
+        context={context}
+      />
+    )
   if (before && after && isLine(before) && isLine(after))
     return (
       <span
@@ -307,6 +304,16 @@ function EntryMergeNode({change, field, context}: EntryMergeNodeProps) {
       )}
     </>
   )
+}
+
+/** An image in rich text, as the image field holds it */
+function imageLink(node: Node | undefined): Array<LinkValue> {
+  if (!node) return []
+  const {_entry, src, alt} = node as ImageNode
+  // Pasted images have a source of their own
+  return _entry
+    ? [{_type: 'image', _entry}]
+    : [{_type: 'image', _url: src, _label: alt || 'Image'}]
 }
 
 function isLine(node: Node): node is Node & {content?: TextDoc} {
@@ -420,26 +427,6 @@ interface EntryMergeRichTextProps {
 }
 
 function EntryMergeRichText({doc, context}: EntryMergeRichTextProps) {
-  // Images link to an entry, their source is only known in queries
-  if (doc.length === 1 && doc[0]._type === 'image') {
-    const node = doc[0] as Node & {_entry?: string; src?: string; alt?: string}
-    const link = context.links.get(String(node._entry))
-    const src = link?.preview ?? node.src
-    return (
-      <span className={styles.EntryMergeDiff.image()}>
-        {src && (
-          <img
-            alt=""
-            className={styles.EntryMergeDiff.image.preview()}
-            src={src}
-          />
-        )}
-        <span className={styles.EntryMergeDiff.image.title()}>
-          {link?.title ?? (node.alt || 'Image')}
-        </span>
-      </span>
-    )
-  }
   return (
     <RichText
       doc={linkTargets(doc, context) as TextDoc}

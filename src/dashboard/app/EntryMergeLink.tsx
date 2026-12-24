@@ -1,4 +1,16 @@
-import {Badge} from '#/components.js'
+import {
+  Badge,
+  DataList,
+  DataListItem,
+  DataListLabel,
+  DataListValue,
+  SortableList,
+  SortableListItem,
+  SortableListItemContent,
+  SortableListItemDescription,
+  SortableListItemHeader,
+  SortableListItemTitle
+} from '#/components.js'
 import {Field} from '#/core/Field.js'
 import {getType} from '#/core/Internal.js'
 import {Type} from '#/core/Type.js'
@@ -11,7 +23,7 @@ import css from './EntryMergeLink.module.css'
 
 const styles = styler(css)
 
-interface LinkValue extends Record<string, unknown> {
+export interface LinkValue extends Record<string, unknown> {
   _type: string
   _entry?: string
   _url?: string
@@ -27,20 +39,51 @@ export function isLink(value: unknown): value is LinkValue {
   )
 }
 
-export interface EntryMergeLinkProps {
+export interface EntryMergeLinksProps {
+  field?: Field
+  removed: Array<LinkValue>
+  added: Array<LinkValue>
+  context: EntryMergeContext
+}
+
+/** Links as the rows of their field */
+export function EntryMergeLinks({
+  field,
+  removed,
+  added,
+  context
+}: EntryMergeLinksProps) {
+  return (
+    <SortableList className={styles.EntryMergeLinks()}>
+      {removed.map((link, index) => (
+        <EntryMergeLink
+          key={`removed-${index}`}
+          field={field}
+          link={link}
+          context={context}
+          removed
+        />
+      ))}
+      {added.map((link, index) => (
+        <EntryMergeLink
+          key={`added-${index}`}
+          field={field}
+          link={link}
+          context={context}
+        />
+      ))}
+    </SortableList>
+  )
+}
+
+interface EntryMergeLinkProps {
   field?: Field
   link: LinkValue
   context: EntryMergeContext
   removed?: boolean
 }
 
-/** A link as its field shows it, with where it goes */
-export function EntryMergeLink({
-  field,
-  link,
-  context,
-  removed
-}: EntryMergeLinkProps) {
+function EntryMergeLink({field, link, context, removed}: EntryMergeLinkProps) {
   const options = field ? Field.options(field) : {}
   const {pickers} = options as {
     pickers?: Record<string, {label?: string; fields?: Type}>
@@ -48,41 +91,64 @@ export function EntryMergeLink({
   const picker = pickers?.[link._type]
   const linked = context.links.get(String(link._entry))
   const title =
-    link._label || (field ? compactFieldText(field, link, context) : link._url)
+    link._label ||
+    (field
+      ? compactFieldText(field, link, context)
+      : (linked?.title ?? 'Image'))
+  const preview =
+    linked?.preview ?? (link._type === 'image' ? link._url : undefined)
   const extra = picker?.fields ? entries(Type.fields(picker.fields)) : []
-  const details = [
-    link._url !== title && link._url,
-    link._target === '_blank' && 'Opens in a new tab',
-    ...extra
-      .filter(([key]) => !isEmptyValue(link[key]))
-      .map(
-        ([key, field]) =>
-          `${Field.label(field)}: ${compactFieldText(field, link[key], context)}`
-      )
-  ].filter(Boolean)
+  // Links with the same title still tell apart
+  const details = extra
+    .filter(([key]) => !isEmptyValue(link[key]))
+    .map(([key, field]) => [
+      Field.label(field),
+      compactFieldText(field, link[key], context)
+    ])
+  if (link._target === '_blank') details.unshift(['Opens in', 'New tab'])
+  if (link._url && link._url !== title && !link._url.startsWith('data:'))
+    details.unshift(['URL', link._url])
+  const Mark = removed ? 'del' : 'ins'
   return (
-    <span className={styles.EntryMergeLink()}>
-      {linked?.preview && (
-        <img
-          alt=""
-          className={styles.EntryMergeLink.preview({removed})}
-          src={linked.preview}
-        />
-      )}
-      {link._type !== 'image' && (
-        <EntryMergeLinkBadge
-          kind={link._type}
-          type={linked?.type}
-          fallback={picker?.label ?? link._type}
-        />
-      )}
-      <span className={styles.EntryMergeLink.title({removed})}>{title}</span>
+    <SortableListItem
+      className={styles.EntryMergeLink({removed, added: !removed})}
+    >
+      <SortableListItemHeader className={styles.EntryMergeLink.header()}>
+        <SortableListItemTitle>
+          {preview && (
+            <img
+              alt=""
+              className={styles.EntryMergeLink.preview()}
+              src={preview}
+            />
+          )}
+          {link._type !== 'image' && (
+            <EntryMergeLinkBadge
+              kind={link._type}
+              type={linked?.type}
+              fallback={picker?.label ?? link._type}
+            />
+          )}
+          <SortableListItemDescription
+            className={styles.EntryMergeLink.title()}
+          >
+            <Mark className={styles.EntryMergeLink.mark()}>{title}</Mark>
+          </SortableListItemDescription>
+        </SortableListItemTitle>
+      </SortableListItemHeader>
       {details.length > 0 && (
-        <span className={styles.EntryMergeLink.details({removed})}>
-          {details.join(' · ')}
-        </span>
+        <SortableListItemContent className={styles.EntryMergeLink.details()}>
+          <DataList className={styles.EntryMergeLink.details.list()}>
+            {details.map(([label, value]) => (
+              <DataListItem key={label}>
+                <DataListLabel>{label}</DataListLabel>
+                <DataListValue>{value}</DataListValue>
+              </DataListItem>
+            ))}
+          </DataList>
+        </SortableListItemContent>
       )}
-    </span>
+    </SortableListItem>
   )
 }
 
