@@ -1055,6 +1055,73 @@ test('changes kept over a reload do not hide a conflict', async () => {
   ])
 })
 
+test('changes kept over a reload for another config are merged', async () => {
+  const Page = Config.document('Page', {
+    fields: {
+      // Was a text field
+      body: Field.richText('Body'),
+      // Was named summary
+      intro: Field.text('Intro'),
+      price: Field.number('Price', {initialValue: 1})
+    }
+  })
+  const config = Config.create({
+    schema: {Page},
+    workspaces: {
+      main: Config.workspace('Main', {
+        source: '.',
+        roots: {pages: Config.root('Pages')}
+      })
+    }
+  })
+  const db = new LocalDB(config)
+  await db.sync()
+  const body = [{_type: 'paragraph', content: [{_type: 'text', text: 'Body'}]}]
+  await db.create({
+    type: Page,
+    id: 'migrated',
+    root: 'pages',
+    set: {title: 'Page', path: 'page', body, intro: 'Summary'} as object
+  })
+  const store = createDashboardStore(config, db)
+  await store.get(userPolicyReadyAtom)
+  const checkpoint = {
+    title: 'Page',
+    path: 'page',
+    body: 'Body',
+    summary: 'Summary'
+  }
+  store.set(keptEditsAtom, {
+    entryId: 'migrated',
+    locale: null,
+    checkpoint,
+    edited: {
+      ...checkpoint,
+      title: 'My title',
+      body: 'My body',
+      summary: 'My summary'
+    }
+  })
+  const locale = (await store.get(entryAtoms('migrated'))).locales(null)
+  const node = await store.get(locale.editNode)
+  // Nothing is lost without a question
+  expect(await store.set(locale.saveDraft, node)).toBeFalse()
+  expect(store.get(locale.conflict)?.merge.conflicts).toMatchObject([
+    {path: ['summary'], mine: 'My summary', theirs: undefined},
+    {path: ['body'], mine: 'My body', theirs: body}
+  ])
+  expect(
+    await store.set(locale.resolveConflict, {body: 'theirs', summary: 'theirs'})
+  ).toBeTrue()
+  const saved = await db.first({
+    id: 'migrated',
+    status: 'preferDraft',
+    select: Entry.data
+  })
+  expect(saved).toMatchObject({title: 'My title', body, intro: 'Summary'})
+  expect(saved).not.toHaveProperty('summary')
+})
+
 test('a node being edited follows changes saved from elsewhere', async () => {
   const Page = Config.document('Page', {
     fields: {title: Field.text('Title'), tag: Field.text('Tag')}

@@ -133,7 +133,7 @@ function compactResolvedText(
     if (text) return text
     return value.map(item => compactValueText(item, options)).join(', ')
   }
-  if (options.fields && isRecord(value)) {
+  if (Type.isType(options.fields) && isRecord(value)) {
     return compactRecordText(Type.fields(options.fields), value, context)
   }
   return compactValueText(value, options)
@@ -175,7 +175,7 @@ function renderCompactValue(
   const links = linkRows(value)
   if (links) return renderLinks(links, context)
   if (Array.isArray(value)) return renderArrayValue(value, options)
-  if (options.fields && isRecord(value)) {
+  if (Type.isType(options.fields) && isRecord(value)) {
     return renderRecordValue(Type.fields(options.fields), value, context)
   }
   const text = textContent(value)
