@@ -1,4 +1,7 @@
 import {
+  Alert,
+  AlertActions,
+  AlertDescription,
   Button,
   Code,
   Empty,
@@ -39,6 +42,7 @@ import type {ReactiveNode} from '#/dashboard/atoms/ReactiveNode.js'
 import {rootAtoms, type RootAtoms} from '#/dashboard/atoms/root.js'
 import {submissionAtom} from '#/dashboard/atoms/submissions.js'
 import {policyAtom} from '#/dashboard/atoms/user.js'
+import {hasUncommittedAtom} from '#/dashboard/atoms/activity.js'
 import {openEditsAtom} from '#/dashboard/atoms/version.js'
 import {styler} from '@alinea/styler'
 import {useAtom, useAtomValueRaw, useSetAtom} from 'jotai'
@@ -336,6 +340,7 @@ function EntryEditorContent({
   const openScheduling = useSetAtom(localeData.openScheduling)
   const hasErrors = useAtomValueRaw(localeData.hasErrors(editNode))
   const reset = useSetAtom(editNode.reset)
+  const [mergeNotice, setMergeNotice] = useAtom(localeData.mergeNotice)
   const [routeBlock, setRouteBlock] = useAtom(routeBlockAtom)
   const setRouteGuard = useSetAtom(routeGuardAtom)
   const setOpenEdits = useSetAtom(openEditsAtom)
@@ -359,21 +364,23 @@ function EntryEditorContent({
     routeBlock?.confirm()
   }
 
+  // Stay to merge the edits when another editor saved meanwhile
   const publishAndConfirm = async () => {
-    await publishEdits(editNode)
-    routeBlock?.confirm()
+    if (await publishEdits(editNode)) routeBlock?.confirm()
+    else setRouteBlock(null)
   }
 
   const saveDraftAndConfirm = async () => {
-    await saveDraft(editNode)
-    routeBlock?.confirm()
+    if (await saveDraft(editNode)) routeBlock?.confirm()
+    else setRouteBlock(null)
   }
 
   // Another language can change this one, eg. through shared fields
   const refreshEditing = useSetAtom(localeData.refreshEditing)
+  const hasUncommitted = useAtomValueRaw(hasUncommittedAtom)
   useEffect(() => {
     void refreshEditing()
-  }, [refreshEditing, selectedEntry])
+  }, [refreshEditing, selectedEntry, hasUncommitted])
 
   useEffect(() => {
     setRouteGuard(editNode.isDirty)
@@ -403,6 +410,22 @@ function EntryEditorContent({
       onSourceLocaleChange={setSourceLocale}
     />
   )
+  const banner =
+    translationBanner ||
+    (mergeNotice && (
+      <Alert>
+        <AlertDescription>{mergeNotice}</AlertDescription>
+        <AlertActions>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setMergeNotice(undefined)}
+          >
+            Dismiss
+          </Button>
+        </AlertActions>
+      </Alert>
+    ))
 
   let editorBody = (
     <>
@@ -412,10 +435,8 @@ function EntryEditorContent({
         className={styles.EntryEditor.body()}
       >
         <div className={styles.EntryEditor.fields()}>
-          {translationBanner && (
-            <div className={styles.EntryEditor.banner()}>
-              {translationBanner}
-            </div>
+          {banner && (
+            <div className={styles.EntryEditor.banner()}>{banner}</div>
           )}
           {!isUntranslated &&
             (['publish', 'unpublish'] as const).map(action => {
@@ -446,6 +467,9 @@ function EntryEditorContent({
     editorBody = (
       <>
         <PageContent ref={editorBodyRef} className={styles.EntryEditor.body()}>
+          {banner && (
+            <div className={styles.EntryEditor.viewBanner()}>{banner}</div>
+          )}
           <NodeEditor node={node} type={type.type}>
             <FileEditor
               parentPaths={parentPaths}
@@ -462,10 +486,8 @@ function EntryEditorContent({
   if (View) {
     editorBody = (
       <>
-        {translationBanner && (
-          <div className={styles.EntryEditor.viewBanner()}>
-            {translationBanner}
-          </div>
+        {banner && (
+          <div className={styles.EntryEditor.viewBanner()}>{banner}</div>
         )}
         <PageContent ref={editorBodyRef} className={styles.EntryEditor.view()}>
           <NodeEditor node={node} type={entryForm(type.type)}>

@@ -24,6 +24,10 @@
   placeholder.
 - Search lists entries whose title equals or starts with the search first, then
   titles that contain it, then titles with all of its words, then the rest.
+- Saving a page someone else saved meanwhile no longer overwrites their
+  changes: they are merged in, and where both changed the same field a dialog
+  asks which to keep. The create, update and publish mutations take a `base`
+  file hash to check this.
 - `SortableListGroup` lets items move between the sortable lists in it, and
   `Badge` takes `color="destructive"`.
 

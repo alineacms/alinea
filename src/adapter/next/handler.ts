@@ -25,6 +25,7 @@ import {
   forwardedMutationHeader,
   type RequestContext
 } from '#/core/Connection.js'
+import {EntryConflictError} from '#/core/db/EntryConflictError.js'
 import {HttpError} from '#/core/HttpError.js'
 import type {DashboardEntry} from '#/core/DashboardEntry.js'
 import type {LocalStore} from '#/core/db/LocalStore.js'
@@ -134,7 +135,7 @@ export function createHandlerWithDatabase(
       })
       return response ?? failure(404, 'Not found')
     } catch (error) {
-      if (error instanceof HttpError) return failure(error.code, error.message)
+      if (error instanceof HttpError) return httpFailure(error)
       throw error
     }
   }
@@ -187,7 +188,7 @@ export function createHandlerWithDatabase(
       ;({sha} = await devServer.mutate(mutations))
     } catch (error) {
       // Report what the dev server rejected, such as a missing permission.
-      if (error instanceof HttpError) return failure(error.code, error.message)
+      if (error instanceof HttpError) return httpFailure(error)
       throw error
     }
     try {
@@ -326,6 +327,15 @@ function requestOrigin(request: Request): string {
 /** An error response in the shape the core handler answers with. */
 function failure(status: number, error: string): Response {
   return Response.json({success: false, error}, {status})
+}
+
+/** Passes a conflict on, the editor merges it */
+function httpFailure(error: HttpError): Response {
+  const conflict = error instanceof EntryConflictError ? error.info : undefined
+  return Response.json(
+    {success: false, error: error.message, conflict},
+    {status: error.code}
+  )
 }
 
 export function handlerPathname(config: Config, requestUrl: URL): string {

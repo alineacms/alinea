@@ -133,7 +133,7 @@ function compactResolvedText(
     if (text) return text
     return value.map(item => compactValueText(item, options)).join(', ')
   }
-  if (options.fields && isRecord(value)) {
+  if (Type.isType(options.fields) && isRecord(value)) {
     return compactRecordText(Type.fields(options.fields), value, context)
   }
   return compactValueText(value, options)
@@ -175,7 +175,7 @@ function renderCompactValue(
   const links = linkRows(value)
   if (links) return renderLinks(links, context)
   if (Array.isArray(value)) return renderArrayValue(value, options)
-  if (options.fields && isRecord(value)) {
+  if (Type.isType(options.fields) && isRecord(value)) {
     return renderRecordValue(Type.fields(options.fields), value, context)
   }
   const text = textContent(value)
@@ -407,8 +407,14 @@ function itemCount(length: number): string {
 
 function textContent(value: unknown): string {
   if (typeof value === 'string') return value
-  if (Array.isArray(value))
-    return value.map(textContent).filter(Boolean).join(' ')
+  if (Array.isArray(value)) {
+    // Differently formatted text runs on, paragraphs do not
+    const inline = value.every(item => isRecord(item) && item._type === 'text')
+    return value
+      .map(textContent)
+      .filter(Boolean)
+      .join(inline ? '' : ' ')
+  }
   if (!isRecord(value)) return ''
   const text = value.text
   const content = value.content

@@ -43,6 +43,7 @@ import {styler} from '@alinea/styler'
 import {useAtom, useAtomValueRaw, useSetAtom, useStore} from 'jotai'
 import {
   type ComponentType,
+  useEffect,
   useState,
   useTransition,
   type ReactNode
@@ -69,6 +70,7 @@ import {
   entryHeaderPrimaryActions,
   entryScheduleActions
 } from './EntryHeaderActions.js'
+import {EntryMergeModal} from './EntryMergeModal.js'
 import {EntryScheduleDialog} from './EntryScheduleDialog.js'
 import {EntrySidebarToggle} from './EntrySidebarToggle.js'
 import {EntryTranslations} from './EntryTranslations.js'
@@ -256,6 +258,12 @@ export function EntryHeader({
   const deleteEntries = useSetAtom(deleteEntriesAtom)
   const archiveEntries = useSetAtom(archiveEntriesAtom)
   const replaceFile = useSetAtom(localeData.replaceFile)
+  const [conflict, setConflict] = useAtom(localeData.conflict)
+  const resolveConflict = useSetAtom(localeData.resolveConflict)
+  const discardConflict = useSetAtom(localeData.discardConflict)
+  // A conflict holds the version saved when it was found: leaving the entry
+  // drops it, the next save compares with the version saved by then
+  useEffect(() => () => setConflict(undefined), [setConflict])
   const reset = useSetAtom(node.reset)
   const isDirty = useAtomValueRaw(node.isDirty)
   const activeVersion = Array.from(versions.values()).find(
@@ -288,7 +296,7 @@ export function EntryHeader({
   const [scheduling, setScheduling] = useAtom(localeData.scheduling)
   const openScheduling = useSetAtom(localeData.openScheduling)
 
-  function runAction(action: () => void | Promise<void>) {
+  function runAction(action: () => unknown) {
     startTransition(async () => {
       try {
         await action()
@@ -304,7 +312,7 @@ export function EntryHeader({
 
   // Invalid fields are listed before publishing, which the editor may do
   // anyway; drafts are work in progress
-  function runPublish(action: () => void | Promise<void>) {
+  function runPublish(action: () => unknown) {
     // Validated when publishing, not on every edit
     const errors = store.get(localeData.errors(node))
     if (errors.length > 0) setInvalid({errors, publish: action})
@@ -377,8 +385,8 @@ export function EntryHeader({
 
   function createDraft() {
     runAction(async () => {
-      await saveDraft(node)
-      setSelectedVersion({type: 'status', status: 'draft'})
+      if (await saveDraft(node))
+        setSelectedVersion({type: 'status', status: 'draft'})
     })
   }
 
@@ -654,6 +662,13 @@ export function EntryHeader({
         failure={invalid}
         onClose={() => setInvalid(undefined)}
         onPublish={runAction}
+      />
+      <EntryMergeModal
+        merge={conflict?.merge}
+        publish={conflict?.status === 'published'}
+        onApply={choices => runAction(() => resolveConflict(choices))}
+        onDiscard={discardConflict}
+        onClose={() => setConflict(undefined)}
       />
       <MoveDialog targets={moving} onClose={() => setMoving(undefined)} />
       <EntryScheduleDialog

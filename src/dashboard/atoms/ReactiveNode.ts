@@ -19,110 +19,137 @@ interface Rebase<Value> {
   saved: Value
 }
 
-const USE_SAVED = Symbol('use saved value')
+interface Row {
+  _id: string
+  _index?: string
+}
 
-function rebaseValue(
+/** Which side to keep of a value both changed */
+export type MergeChoice = 'mine' | 'theirs'
+
+/**
+ * Three-way merge of the edits from `checkpoint` to `edited` into `saved`.
+ * Rows of lists and blocks pair by their `_id`, other arrays merge as a
+ * whole. Where both sides changed a value the edit wins, and its path is
+ * added to `conflicts`, unless `choices` holds which side to keep of the value
+ * at that path. Values that end up as saved keep their reference.
+ */
+export function rebaseValue(
   checkpoint: unknown,
   edited: unknown,
-  saved: unknown
+  saved: unknown,
+  conflicts: Array<Array<string>> = [],
+  path: Array<string> = [],
+  choices: Record<string, MergeChoice> = {}
 ): unknown {
-  if (Object.is(checkpoint, edited) || Object.is(edited, saved)) {
-    return USE_SAVED
-  }
-  if (isArray(checkpoint) && isArray(edited)) {
-    const savedItems = isArray(saved) ? saved : []
-    if (hasIds(checkpoint) && hasIds(edited) && hasIds(savedItems))
-      return rebaseRows(checkpoint, edited, savedItems)
-    const result = []
-    let changed = false
-    const length = Math.max(checkpoint.length, edited.length, savedItems.length)
-    for (let index = 0; index < length; index++) {
-      const value = rebaseValue(
-        checkpoint[index],
-        edited[index],
-        savedItems[index]
-      )
-      if (value === USE_SAVED) {
-        if (index < savedItems.length) result.push(savedItems[index])
-      } else {
-        changed = true
-        if (value !== undefined) result.push(value)
-      }
-    }
-    return changed ? result : USE_SAVED
-  }
-  if (isRecord(checkpoint) && isRecord(edited)) {
-    const savedFields = isRecord(saved) ? saved : {}
-    const result = {...savedFields}
+  if (equal(checkpoint, edited) || equal(edited, saved)) return saved
+  const choice = choices[pathKey(path)]
+  if (choice) return choice === 'theirs' ? saved : edited
+  if (isRecord(checkpoint) && isRecord(edited) && isRecord(saved)) {
+    const result = {...saved}
     let changed = false
     const keys = new Set([
       ...Object.keys(checkpoint),
       ...Object.keys(edited),
-      ...Object.keys(savedFields)
+      ...Object.keys(saved)
     ])
     for (const key of keys) {
-      const value = rebaseValue(checkpoint[key], edited[key], savedFields[key])
-      if (value === USE_SAVED) continue
+      const value = rebaseValue(
+        checkpoint[key],
+        edited[key],
+        saved[key],
+        conflicts,
+        [...path, key],
+        choices
+      )
+      if (value === saved[key]) continue
       changed = true
       if (value === undefined) delete result[key]
       else result[key] = value
     }
-    return changed ? result : USE_SAVED
+    return changed ? result : saved
   }
+  if (isRows(checkpoint) && isRows(edited) && isRows(saved))
+    return rebaseRows(checkpoint, edited, saved, conflicts, path, choices)
+  // Where a row both moved ends up is not worth a question
+  if (!equal(checkpoint, saved) && path.at(-1) !== '_index')
+    conflicts.push(path)
   return edited
 }
 
-type Row = Record<string, unknown> & {_id: string}
-
-function hasIds(list: Array<unknown>): list is Array<Row> {
-  return list.every(row => isRecord(row) && typeof row._id === 'string')
+/** Identifies the path of a value in the choices of a merge */
+export function pathKey(path: Array<string>): string {
+  return path.join('/')
 }
 
-/**
- * Rows of a list are matched by id, so the edits of a row stay with it when
- * the saved value added, removed or moved rows, eg. when another language
- * saved a form it shares
- */
 function rebaseRows(
   checkpoint: Array<Row>,
   edited: Array<Row>,
-  saved: Array<Row>
-): unknown {
+  saved: Array<Row>,
+  conflicts: Array<Array<string>>,
+  path: Array<string>,
+  choices: Record<string, MergeChoice>
+): Array<Row> {
   const byId = (rows: Array<Row>) => new Map(rows.map(row => [row._id, row]))
-  const before = byId(checkpoint)
-  const after = byId(edited)
-  const current = byId(saved)
-  let changed = false
-  const result = Array<unknown>()
-  for (const row of saved) {
-    const old = before.get(row._id)
-    if (!old) {
-      result.push(row)
-      continue
-    }
-    const mine = after.get(row._id)
-    const value = mine ? rebaseValue(old, mine, row) : undefined
-    if (value === USE_SAVED) {
-      result.push(row)
-      continue
-    }
-    changed = true
-    if (value !== undefined) result.push(value)
-  }
-  for (const row of edited)
-    if (!before.has(row._id) && !current.has(row._id)) {
-      changed = true
-      result.push(row)
-    }
-  if (!changed) return USE_SAVED
-  // Rows the editor added or moved go where their order key puts them
-  const index = (row: unknown) => (isRecord(row) ? row._index : undefined)
-  if (result.every(row => typeof index(row) === 'string'))
-    result.sort((a, b) => {
-      const [x, y] = [index(a) as string, index(b) as string]
-      return x < y ? -1 : x > y ? 1 : 0
+  const [checkpointRows, editedRows, savedRows] = [
+    checkpoint,
+    edited,
+    saved
+  ].map(byId)
+  // Rows without an order key follow the side that changed the order
+  const keyed = [...edited, ...saved].every(
+    row => typeof row._index === 'string'
+  )
+  const ids = (rows: Array<Row>) => rows.map(row => row._id)
+  const savedMoved = !keyed && !equal(ids(checkpoint), ids(saved))
+  const editedMoved = !equal(ids(checkpoint), ids(edited))
+  if (savedMoved && editedMoved) conflicts.push(path)
+  const order =
+    savedMoved && !editedMoved ? [...saved, ...edited] : [...edited, ...saved]
+  const result = Array.from(new Set(ids(order)))
+    .map(id => {
+      const row = checkpointRows.get(id)
+      const mine = editedRows.get(id)
+      const theirs = savedRows.get(id)
+      // Moving a row does not keep the other side from removing it
+      if (row && !(mine && theirs) && onlyMoved(row, mine ?? theirs)) return
+      return rebaseValue(row, mine, theirs, conflicts, [...path, id], choices)
     })
-  return result
+    .filter(row => row !== undefined) as Array<Row>
+  // Rows both inserted at one place can share a key, which gets repaired
+  const ordered = keyed ? withOrderKeys(result.sort(byIndex)) : result
+  const same =
+    ordered.length === saved.length &&
+    ordered.every((row, index) => row === saved[index])
+  return same ? saved : ordered
+}
+
+function onlyMoved(before: Row, after: Row | undefined) {
+  return equal({...before, _index: ''}, {...after, _index: ''})
+}
+
+function byIndex(a: Row, b: Row) {
+  if (a._index !== b._index) return a._index! < b._index! ? -1 : 1
+  return a._id < b._id ? -1 : a._id > b._id ? 1 : 0
+}
+
+/** Rows pair by their `_id`, which must be unique to tell them apart */
+export function isRows(value: unknown): value is Array<Row> {
+  if (!Array.isArray(value)) return false
+  const ids = value.map(item => isRecord(item) && item._id)
+  return (
+    ids.every(id => typeof id === 'string') && new Set(ids).size === ids.length
+  )
+}
+
+export function equal(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (Array.isArray(a) && Array.isArray(b))
+    return a.length === b.length && a.every((item, i) => equal(item, b[i]))
+  if (!isRecord(a) || !isRecord(b)) return false
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)])
+  for (const key of keys) if (!equal(a[key], b[key])) return false
+  return true
 }
 
 /**
@@ -135,7 +162,7 @@ export function rebasedEdits(
   saved: unknown
 ): unknown {
   const value = rebaseValue(checkpoint, edited, saved)
-  return value === USE_SAVED ? undefined : value
+  return value === saved ? undefined : value
 }
 
 function resolveUpdate<Value>(
@@ -295,12 +322,11 @@ export class ReactiveNode<Value = unknown> {
     return value
   })
 
+  /** Commit `saved` and keep the edits made since `checkpoint` on top */
   rebase = atom(null, (get, set, {checkpoint, saved}: Rebase<Value>): Value => {
-    const edited = get(this.value)
-    const rebased = rebaseValue(checkpoint, edited, saved)
+    const value = rebaseValue(checkpoint, get(this.value), saved)
     set(this.commit, saved)
-    if (rebased !== USE_SAVED && !this.readOnly)
-      this.#assign(get, set, rebased, false)
+    if (value !== saved && !this.readOnly) this.#assign(get, set, value, false)
     return get(this.value)
   })
 

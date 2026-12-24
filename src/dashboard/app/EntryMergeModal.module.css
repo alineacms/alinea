@@ -1,0 +1,64 @@
+.EntryMergeModal-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.EntryMergeModal-all,
+.EntryMergeModal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.EntryMergeModal-actions {
+  justify-content: flex-end;
+}
+
+.EntryMergeModal-conflicts,
+.EntryMergeModal-changes {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.EntryMergeModal-conflict {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 0;
+
+  & + & {
+    border-top: 1px solid var(--alinea-border);
+  }
+}
+
+.EntryMergeModal-merged {
+  padding-top: 14px;
+  border-top: 1px solid var(--alinea-border);
+}
+
+.EntryMergeModal-changes {
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.EntryMergeModal-change {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 4px 16px;
+
+  &.is-continued {
+    margin-top: -9px;
+  }
+
+  @media (max-width: 600px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

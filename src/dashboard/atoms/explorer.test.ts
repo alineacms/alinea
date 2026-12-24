@@ -894,6 +894,7 @@ test('search results load thumbnails and linked entry titles', async () => {
   expect(store.get(data.thumbnail)).toEqual({
     id: 'photo',
     title: 'Photo',
+    type: 'MediaFile',
     preview: 'data:image/webp;base64,preview',
     averageColor: '#524537'
   })

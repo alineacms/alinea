@@ -522,8 +522,14 @@ export function RichTextFieldCompactView<Blocks extends Schema>({
 
 function previewText(value: unknown): string {
   if (typeof value === 'string') return value
-  if (Array.isArray(value))
-    return value.map(previewText).filter(Boolean).join(' ')
+  if (Array.isArray(value)) {
+    // Differently formatted text runs on, paragraphs do not
+    const inline = value.every(item => isRecord(item) && item._type === 'text')
+    return value
+      .map(previewText)
+      .filter(Boolean)
+      .join(inline ? '' : ' ')
+  }
   if (!isRecord(value)) return ''
   return [previewText(value.text), previewText(value.content)]
     .filter(Boolean)

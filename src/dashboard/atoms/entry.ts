@@ -1,5 +1,6 @@
 import {JsonLoader} from '#/backend/loader/JsonLoader.js'
 import {Config} from '#/core/Config.js'
+import {isEntryConflict} from '#/core/db/EntryConflictError.js'
 import {dataWithoutAliases} from '#/core/db/EntryAliases.js'
 import type {EntryReference} from '#/core/db/EntryReference.js'
 import {Entry, EntryStatus, entryStatuses} from '#/core/Entry.js'
@@ -32,8 +33,10 @@ import {
 import {PathField} from '#/field/path/PathField.js'
 import {encodePreviewPayload} from '#/preview/PreviewPayload.js'
 import {parents} from '#/query.js'
-import {Atom, atom, Getter} from 'jotai'
+import {Atom, atom, Getter, Setter} from 'jotai'
 import {unwrap} from 'jotai/utils'
+import pLimit from 'p-limit'
+import {hasUncommittedAtom} from './activity.js'
 import {
   clientAtom,
   configAtom,
@@ -42,9 +45,17 @@ import {
   localAtom
 } from './core.js'
 import type {ResolvedEditorImage} from './editor.js'
+import {type EntryMerge, entryMerge, linkedIds} from './entryMerge.js'
 import {entryRevisionAtom, shaAtom} from './graph.js'
+import {linkedEntryVersions, pickLinkedEntry} from './linked.js'
 import {getPreviewToken, retryPreviewToken} from './preview.js'
-import {ReactiveNode, rebasedEdits} from './ReactiveNode.js'
+import {
+  equal,
+  type MergeChoice,
+  ReactiveNode,
+  rebasedEdits,
+  rebaseValue
+} from './ReactiveNode.js'
 import {requestUploadsAtom} from './upload.js'
 import {canShareEntriesAtom, policyAtom, userAtom} from './user.js'
 import {atomWithPending, dispense, loader} from './utils.js'
@@ -114,6 +125,18 @@ const selection = {
   })
 }
 
+/** Edits that conflict with a version saved meanwhile, see `#save` */
+export interface EntryConflict {
+  node: ReactiveNode<object>
+  status: 'draft' | 'published'
+  loaded: Record<string, unknown>
+  mine: Record<string, unknown>
+  theirs: Record<string, unknown>
+  /** The file hash of the version saved meanwhile */
+  fileHash: string
+  merge: EntryMerge
+}
+
 export type SelectedVersion =
   | {type: 'status'; status: EntryStatus}
   | {type: 'history'; file: string; ref: string}
@@ -133,6 +156,26 @@ function withPath(type: Type, value: Record<string, unknown>) {
 function prepareData(get: Getter, node: ReactiveNode<object>, type: Type) {
   const current = get(node.value) as Record<string, unknown>
   return {checkpoint: current, data: withPath(type, current)}
+}
+
+/** The paths of the values both changed since the checkpoint */
+function conflicts(checkpoint: unknown, mine: unknown, theirs: unknown) {
+  const paths = Array<Array<string>>()
+  rebaseValue(checkpoint, mine, theirs, paths)
+  return paths
+}
+
+interface SavedVersion {
+  data: object
+  fileHash: string
+}
+
+/** The base of edits known to be made on a version that was replaced since */
+const supersededBase = 'superseded'
+
+// Errors passed from a worker keep their name, not their class
+function isPendingMutation(error: unknown) {
+  return error instanceof Error && error.name === 'PendingMutationError'
 }
 
 /** The node holding the edits of an entry, kept in one store */
@@ -157,6 +200,16 @@ export class EntryLocaleAtoms {
   #startEditsOver = atom(null, (_get, set) => {
     set(this.#editsStarted, started => started + 1)
   })
+  /** The file hash of the version the edits of a node started from */
+  #bases = new WeakMap<ReactiveNode<object>, string>()
+  /** Edits sent in a save that did not reach the remote, it can be retried */
+  #sent = new WeakMap<ReactiveNode<object>, object>()
+  /** One save at a time, the next starts from what the previous saved */
+  #saves = pLimit(1)
+  /** Edits not saved because both editors changed some fields */
+  conflict = atom<EntryConflict>()
+  /** Edits merged with a version saved meanwhile, then saved */
+  mergeNotice = atom<string>()
   untranslated = atom(get => {
     const data = get(this.entry.data)
     return !data.entries.some(entry => entry.locale === this.requestedLocale)
@@ -301,6 +354,8 @@ export class EntryLocaleAtoms {
       !isUntranslated && (!entry.active || !policy.canUpdate(entry))
     const node = await this.#node(get, entry, readOnly, !kept.tookKeptEdits)
     if (kept.node && kept.started === started) return kept.node
+    if (!isUntranslated && !this.#bases.has(node))
+      this.#bases.set(node, entry.fileHash)
     if (!node.readOnly)
       Object.assign(kept, {started, node, tookKeptEdits: true})
     return node
@@ -373,36 +428,71 @@ export class EntryLocaleAtoms {
     )
     // Changes kept over a reload for an update apply to what is saved now
     const kept = takeKeptEdits ? get(keptEditsAtom) : undefined
-    const edited =
-      kept &&
-      kept.entryId === this.entry.id &&
-      kept.locale === this.requestedLocale
-        ? (rebasedEdits(kept.checkpoint, kept.edited, value) as object)
-        : undefined
-    return new ReactiveNode<object>(value, readOnly, edited)
+    if (
+      !kept ||
+      kept.entryId !== this.entry.id ||
+      kept.locale !== this.requestedLocale
+    )
+      return new ReactiveNode<object>(value, readOnly)
+    const {checkpoint, edited} = kept
+    // Saving them resolves the fields another editor changed as well
+    if (
+      !isUntranslated &&
+      !readOnly &&
+      conflicts(checkpoint, edited, value).length > 0
+    ) {
+      const node = new ReactiveNode<object>(checkpoint, readOnly, edited)
+      this.#bases.set(node, supersededBase)
+      return node
+    }
+    return new ReactiveNode<object>(
+      value,
+      readOnly,
+      rebasedEdits(checkpoint, edited, value) as object | undefined
+    )
   }
   /**
    * Brings the edits up to date with this language as it is saved now, eg.
    * after saving another language wrote its shared fields into this one.
-   * Edits made since keep their changes.
+   * Edits made since keep their changes. Where another editor changed the
+   * same fields the edits stay as they are, saving them resolves these.
    */
   refreshEditing = atom(null, async (get, set) => {
     const editNode = await get(this.editNode)
     if (editNode.readOnly || get(this.untranslated)) return
+    // The entry shows a change before it is committed, which can still fail
+    if (this.#saves.activeCount > 0 || get(hasUncommittedAtom)) return
     const entry = get(this.preferredEntry)
     if (!entry.active) return
-    const config = get(configAtom)
-    const type = config.schema[entry.type]
-    if (!type) return
-    const saved = Type.withInitialValue(
-      type,
-      {...Type.initialValue(type), ...entry.data},
-      {fieldI18n: Config.fieldI18n(config, entry.workspace, entry.root)}
-    )
-    const checkpoint = get(editNode.checkpoint)
-    if (JSON.stringify(checkpoint) === JSON.stringify(saved)) return
-    set(editNode.rebase, {checkpoint, saved})
+    const saved = this.#loaded(get, entry.data)
+    const checkpoint = this.#checkpoint(get, editNode, saved)
+    if (conflicts(checkpoint, get(editNode.value), saved).length > 0) return
+    this.#bases.set(editNode, entry.fileHash)
+    this.#sent.delete(editNode)
+    if (!equal(checkpoint, saved)) set(editNode.rebase, {checkpoint, saved})
   })
+  /**
+   * The value the edits of a node started from. A retried save can land after
+   * all, the edits made since then started from what it sent.
+   */
+  #checkpoint(get: Getter, node: ReactiveNode<object>, saved: object) {
+    const checkpoint = get(node.checkpoint)
+    const sent = this.#sent.get(node)
+    const landed = sent && rebaseValue(checkpoint, sent, saved) === saved
+    return landed ? sent : checkpoint
+  }
+  /** The saved data of this language as the editor loads it */
+  #loaded(get: Getter, data: object): Record<string, unknown> {
+    const {type, workspace, root} = get(this.entry.data)
+    const config = get(configAtom)
+    const typeConfig = config.schema[type]
+    assert(typeConfig, `Type "${type}" not found in config`)
+    return Type.withInitialValue(
+      typeConfig,
+      {...Type.initialValue(typeConfig), ...data},
+      {fieldI18n: Config.fieldI18n(config, workspace, root)}
+    )
+  }
   richTextImages = atom(async get => {
     const entry = await get(this.selectedEntry)
     const config = get(configAtom)
@@ -586,79 +676,197 @@ export class EntryLocaleAtoms {
       get,
       set,
       from: ReactiveNode<object> | undefined,
-      saved?: object
+      saved?: SavedVersion
     ) => {
       const editNode = await get(this.editNode)
       if (from === editNode) return
       const content =
         saved ??
         (await get(graphAtom).first({
-          select: Entry.data,
+          select: {data: Entry.data, fileHash: Entry.fileHash},
           id: this.entry.id,
           locale: this.requestedLocale,
           status: 'preferDraft'
         }))
       if (!content) return
       const checkpoint = get(editNode.checkpoint)
-      set(editNode.rebase, {checkpoint, saved: content})
+      this.#bases.set(editNode, content.fileHash)
+      set(editNode.rebase, {
+        checkpoint,
+        saved: this.#loaded(get, content.data)
+      })
     }
   )
 
-  saveDraft = atom(null, async (get, set, node: ReactiveNode<object>) => {
-    const dataState = get(this.entry.data)
-    const {id, type} = dataState
-    const policy = get(policyAtom)
-    const config = get(configAtom)
-    const typeConfig = config.schema[type]
-    assert(typeConfig, `Type "${type}" not found in config`)
-    const activeEntry = dataState.entries.find(entry => {
-      return entry.locale === this.requestedLocale && entry.active
-    })
-    assert(activeEntry, `No active entry for locale "${this.requestedLocale}"`)
-    const graph = get(graphAtom)
-    const {checkpoint, data} = prepareData(get, node, typeConfig)
-    policy.assert(Permission.Update, activeEntry)
-    const saved = await graph.create({
-      type: typeConfig,
-      id,
-      locale: this.requestedLocale,
-      status: 'draft',
-      set: data,
-      overwrite: true,
-      user: get(userAtom),
-      select: Entry.data
-    })
-    set(node.rebase, {checkpoint, saved})
-    await set(this.#savedApart, node, saved)
+  saveDraft = atom(null, (get, set, node: ReactiveNode<object>) => {
+    set(this.mergeNotice, undefined)
+    return this.#saves(() => this.#save(get, set, node, 'draft'))
   })
 
-  publishEdits = atom(null, async (get, set, node: ReactiveNode<object>) => {
-    const dataState = get(this.entry.data)
-    const {id, type} = dataState
-    const policy = get(policyAtom)
-    const config = get(configAtom)
-    const typeConfig = config.schema[type]
-    assert(typeConfig, `Type "${type}" not found in config`)
-    const activeEntry = dataState.entries.find(entry => {
-      return entry.locale === this.requestedLocale && entry.active
-    })
-    assert(activeEntry, `No active entry for locale "${this.requestedLocale}"`)
-    const graph = get(graphAtom)
-    const {checkpoint, data} = prepareData(get, node, typeConfig)
-    policy.assert(Permission.Publish, activeEntry)
-    const saved = await graph.create({
-      type: typeConfig,
-      id,
-      locale: this.requestedLocale,
-      status: 'published',
-      set: data,
-      overwrite: true,
-      user: get(userAtom),
-      select: Entry.data
-    })
-    set(node.rebase, {checkpoint, saved})
-    await set(this.#savedApart, node, saved)
+  publishEdits = atom(null, (get, set, node: ReactiveNode<object>) => {
+    set(this.mergeNotice, undefined)
+    return this.#saves(() => this.#save(get, set, node, 'published'))
   })
+
+  /** Save the merge with the field choices, or open a new conflict */
+  resolveConflict = atom(
+    null,
+    async (get, set, choices: Record<string, MergeChoice>) => {
+      const conflict = get(this.conflict)
+      if (!conflict) return false
+      const {node, loaded, theirs} = conflict
+      // Includes what was typed until the dialog opened
+      const mine = get(node.value) as Record<string, unknown>
+      set(this.conflict, undefined)
+      this.#bases.set(node, conflict.fileHash)
+      const merged = rebaseValue(loaded, mine, theirs, [], [], choices)
+      set(node.rebase, {checkpoint: loaded, saved: theirs})
+      for (const {path} of conflict.merge.conflicts)
+        set(node.field(path[0]), (merged as Record<string, unknown>)[path[0]])
+      return this.#saves(() => this.#save(get, set, node, conflict.status))
+    }
+  )
+
+  /** Drop the edits for the version saved meanwhile */
+  discardConflict = atom(null, (get, set) => {
+    const conflict = get(this.conflict)
+    if (!conflict) return
+    set(this.conflict, undefined)
+    this.#bases.set(conflict.node, conflict.fileHash)
+    set(conflict.node.commit, conflict.theirs)
+  })
+
+  /**
+   * Save the edits over the version they started from. When another version
+   * was saved meanwhile, its changes are merged in and saved when no field
+   * was changed by both, otherwise the conflict is left to the editor.
+   * Resolves whether the edits were saved.
+   */
+  async #save(
+    get: Getter,
+    set: Setter,
+    node: ReactiveNode<object>,
+    status: 'draft' | 'published'
+  ): Promise<boolean> {
+    const {id, type, parentId, workspace, root} = get(this.entry.data)
+    const typeConfig = get(configAtom).schema[type]
+    assert(typeConfig, `Type "${type}" not found in config`)
+    get(policyAtom).assert(
+      status === 'draft' ? Permission.Update : Permission.Publish,
+      this.#activeEntry(get)
+    )
+    const graph = get(graphAtom)
+    const locale = this.requestedLocale
+    const {checkpoint, data} = prepareData(get, node, typeConfig)
+    try {
+      const saved = await graph.create({
+        type: typeConfig,
+        id,
+        // Used when the entry was removed meanwhile
+        parentId,
+        workspace,
+        root,
+        locale,
+        status,
+        set: data,
+        overwrite: true,
+        user: get(userAtom),
+        // Edits without a base started before this language was saved, a
+        // restored revision replaces whatever is saved
+        base:
+          this.#bases.get(node) ?? (node.readOnly ? undefined : supersededBase),
+        select: {data: Entry.data, fileHash: Entry.fileHash}
+      })
+      if (!node.readOnly) this.#bases.set(node, saved.fileHash)
+      this.#sent.delete(node)
+      set(node.rebase, {checkpoint, saved: saved.data})
+      await set(this.#savedApart, node, saved)
+      return true
+    } catch (error) {
+      // Kept to retry in the activity, the editor keeps the edits unsaved
+      if (isPendingMutation(error)) {
+        this.#sent.set(node, checkpoint)
+        return false
+      }
+      if (!isEntryConflict(error)) throw error
+    }
+    const current = await graph.first({
+      id,
+      locale,
+      status: 'preferDraft',
+      select: {
+        data: Entry.data,
+        fileHash: Entry.fileHash,
+        status: Entry.status,
+        updatedAt: Entry.updatedAt,
+        updatedBy: Entry.updatedBy
+      }
+    })
+    assert(current, `Entry "${id}" not found`)
+    // Compare with values as the editor loads them
+    const theirs = this.#loaded(get, current.data)
+    const loaded = this.#checkpoint(get, node, theirs) as Record<
+      string,
+      unknown
+    >
+    // Editing goes on during a save
+    const mine = get(node.value) as Record<string, unknown>
+    const changedByBoth = conflicts(loaded, mine, theirs)
+    const name = current.updatedBy?.name || undefined
+    if (changedByBoth.length === 0) {
+      this.#bases.set(node, current.fileHash)
+      set(node.rebase, {checkpoint: loaded, saved: theirs})
+      const notice = name
+        ? `Merged with changes ${name} saved meanwhile`
+        : 'Merged with changes saved meanwhile'
+      // Publishing would also publish a draft this editor has not seen
+      if (status === 'published' && current.status === 'draft') {
+        set(this.mergeNotice, `${notice}. Check them before you publish.`)
+        return false
+      }
+      const saved = await this.#save(get, set, node, status)
+      if (saved) set(this.mergeNotice, notice)
+      return saved
+    }
+    const keys = Object.keys(theirs).filter(
+      key => !equal(loaded[key], theirs[key])
+    )
+    const ids = linkedIds(typeConfig, keys, [loaded, mine, theirs])
+    set(this.conflict, {
+      node,
+      status,
+      loaded,
+      mine,
+      theirs,
+      fileHash: current.fileHash,
+      merge: entryMerge({
+        type: typeConfig,
+        loaded,
+        mine,
+        theirs,
+        conflicts: changedByBoth,
+        locale,
+        links: await this.#links(get, ids),
+        name,
+        // Saved in seconds
+        date: current.updatedAt ? current.updatedAt * 1000 : undefined
+      })
+    })
+    return false
+  }
+
+  /** Titles and previews of the linked entries the user can read */
+  async #links(get: Getter, ids: Array<string>) {
+    const {schema} = get(configAtom)
+    const versions = await linkedEntryVersions(get, ids, Permission.Read)
+    return new Map(
+      ids.flatMap(id => {
+        const entry = pickLinkedEntry(versions.get(id), this.requestedLocale)
+        if (!entry) return []
+        return [[id, {...entry, type: schema[entry.type]}] as const]
+      })
+    )
+  }
 
   saveTranslation = atom(null, async (get, set, node: ReactiveNode<object>) => {
     assert(
@@ -697,9 +905,11 @@ export class EntryLocaleAtoms {
       status: config.enableDrafts ? 'draft' : 'published',
       set: data,
       user: get(userAtom),
-      select: Entry.data
+      select: {data: Entry.data, fileHash: Entry.fileHash}
     })
-    set(node.rebase, {checkpoint, saved})
+    // The editor stays open on the translation, later saves start from it
+    this.#bases.set(node, saved.fileHash)
+    set(node.rebase, {checkpoint, saved: saved.data})
     await set(this.#savedApart, node, saved)
   })
 
@@ -712,14 +922,26 @@ export class EntryLocaleAtoms {
     return entry
   }
 
-  publishDraft = atom(null, async get => {
+  publishDraft = atom(null, async (get, set) => {
     const entry = this.#activeEntry(get)
     get(policyAtom).assert(Permission.Publish, entry)
-    await get(graphAtom).publish({
-      id: this.entry.id,
-      locale: this.requestedLocale,
-      status: 'draft'
-    })
+    set(this.mergeNotice, undefined)
+    try {
+      await get(graphAtom).publish({
+        id: this.entry.id,
+        locale: this.requestedLocale,
+        status: 'draft',
+        base: entry.fileHash
+      })
+    } catch (error) {
+      // Kept to retry in the activity
+      if (isPendingMutation(error)) return
+      if (!isEntryConflict(error)) throw error
+      set(
+        this.mergeNotice,
+        'This page was changed meanwhile. Check the changes before you publish.'
+      )
+    }
   })
   discardDraft = atom(null, async (get, set) => {
     const entry = this.#activeEntry(get)

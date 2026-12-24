@@ -1,0 +1,136 @@
+.EntryMergeDiff,
+.EntryMergeDiff-doc {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.EntryMergeDiff {
+  padding-top: 5px;
+  color: var(--alinea-fg);
+  font-style: normal;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.EntryMergeDiff-part {
+  display: block;
+  min-width: 0;
+}
+
+.EntryMergeDiff-label {
+  display: block;
+  color: var(--alinea-fg-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.EntryMergeDiff-text {
+  white-space: pre-wrap;
+
+  &.is-code {
+    font-family: var(--alinea-mono-font);
+  }
+}
+
+.EntryMergeDiff-removed,
+.EntryMergeDiff-added {
+  padding: 0 2px;
+  border-radius: 3px;
+  box-decoration-break: clone;
+}
+
+.EntryMergeDiff-removed {
+  background: color-mix(in oklab, var(--alinea-danger) 14%, transparent);
+  color: var(--alinea-fg-muted);
+  text-decoration: line-through;
+}
+
+.EntryMergeDiff-added {
+  background: color-mix(in oklab, var(--alinea-success) 20%, transparent);
+  text-decoration: none;
+}
+
+/* A paragraph, block or link, bordered like the rows of the editor */
+.EntryMergeDiff-box {
+  display: block;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--alinea-border);
+  border-radius: var(--alinea-radius);
+  text-decoration: none;
+
+  &.is-added {
+    border-color: color-mix(in oklab, var(--alinea-success) 45%, transparent);
+    background: color-mix(in oklab, var(--alinea-success) 10%, transparent);
+  }
+
+  &.is-removed {
+    border-color: color-mix(in oklab, var(--alinea-danger) 35%, transparent);
+    background: color-mix(in oklab, var(--alinea-danger) 7%, transparent);
+    color: var(--alinea-fg-muted);
+
+    /* The text, not the badge of a type */
+    .EntryMergeDiff-line,
+    .EntryMergeDiff-list {
+      text-decoration: line-through;
+    }
+  }
+}
+
+.EntryMergeDiff-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.EntryMergeDiff-tags-item {
+  display: inline-flex;
+  text-decoration: none;
+}
+
+.EntryMergeDiff-tags .EntryMergeDiff-tag {
+  &.is-added {
+    background: color-mix(in oklab, var(--alinea-success) 20%, transparent);
+    color: var(--alinea-fg);
+  }
+
+  &.is-removed {
+    background: color-mix(in oklab, var(--alinea-danger) 14%, transparent);
+    text-decoration: line-through;
+  }
+}
+
+.EntryMergeDiff-note {
+  color: var(--alinea-fg-muted);
+  font-size: 12px;
+  font-style: normal;
+}
+
+.EntryMergeDiff-line {
+  display: block;
+
+  &.is-heading {
+    font-size: 16px;
+    font-weight: 600;
+  }
+}
+
+.EntryMergeDiff-list {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.EntryMergeDiff-link {
+  text-decoration: underline;
+
+  .is-removed &,
+  .EntryMergeDiff-removed & {
+    text-decoration: underline line-through;
+  }
+}
+
+.EntryMergeDiff-link-target {
+  color: var(--alinea-fg-muted);
+}

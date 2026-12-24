@@ -4,7 +4,8 @@ import {atom} from 'jotai'
 import {
   type Activity,
   ActivityEvent,
-  type ActivitySource
+  type ActivitySource,
+  isUnsettled
 } from '../boot/ActivityEvent.js'
 import {eventsAtom, graphAtom} from './core.js'
 import {pendingTimerAtom} from './utils.js'
@@ -76,6 +77,13 @@ export const activityAtom = Object.assign(
     }
   ),
   {onMount: (initialize: () => void) => initialize()}
+)
+
+/** Whether changes shown in the dashboard are not committed (yet) */
+export const hasUncommittedAtom = atom(get =>
+  get(activityAtom).items.some(
+    activity => activity.type === 'mutation' && isUnsettled(activity)
+  )
 )
 
 export const retryActivityAtom = atom(null, async get => {

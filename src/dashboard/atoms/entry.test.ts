@@ -1,6 +1,7 @@
 import type {LocalConnection} from '#/core/Connection.js'
 import {IndexEvent} from '#/core/db/IndexEvent.js'
 import {Entry} from '#/core/Entry.js'
+import {createId} from '#/core/Id.js'
 import {LocalDB} from '#/database/LocalDB.js'
 import {MediaFile} from '#/core/media/MediaTypes.js'
 import type {Type} from '#/core/Type.js'
@@ -12,6 +13,9 @@ import {
 } from '#test/DashboardFixture.js'
 import {expect, spyOn, test} from 'bun:test'
 import {atom} from 'jotai'
+import {type Activity, ActivityEvent} from '../boot/ActivityEvent.js'
+import {PendingMutationError} from '../boot/PendingMutationError.js'
+import {activityAtom} from './activity.js'
 import {clientAtom, configAtom, eventsAtom} from './core.js'
 import {EntryAtoms, entryAtoms, entryTranslations} from './entry.js'
 import {userPolicyReadyAtom} from './user.js'
@@ -358,6 +362,51 @@ test('untranslated entries save the path of their translated title', async () =>
     status: 'preferDraft'
   })
   expect(path).toBe('titre-francais')
+})
+
+test('saves after a translation start from the saved translation', async () => {
+  const Page = Config.document('Page', {
+    fields: {summary: Field.text('Summary')}
+  })
+  const config = translatedPathConfig(Page)
+  const db = new LocalDB(config)
+  await db.create({
+    id: 'translated',
+    locale: 'en',
+    root: 'pages',
+    type: Page,
+    set: {title: 'English title'}
+  })
+  const store = createDashboardStore(config, db)
+  const events = new TestEvents()
+  store.set(eventsAtom, events)
+  await store.get(userPolicyReadyAtom)
+  const entry = await store.get(entryAtoms('translated'))
+  const unsubscribe = store.sub(entry.data, () => {})
+  const locale = entry.locales('fr')
+  const node = await store.get(locale.selectedNode)
+  store.set(node.field('title'), 'Titre')
+  await store.set(locale.saveTranslation, node)
+  events.emit(new IndexEvent({op: 'index', sha: 'fr', ids: ['translated']}))
+  while (store.get(locale.untranslated))
+    await new Promise(resolve => setTimeout(resolve))
+  // Another editor changes the translation
+  await db.update({
+    type: Page,
+    id: 'translated',
+    locale: 'fr',
+    set: {summary: 'Their summary'}
+  })
+
+  store.set(node.field('title'), 'Mon titre')
+  expect(await store.set(locale.publishEdits, node)).toBeTrue()
+  const saved = await db.first({
+    id: 'translated',
+    locale: 'fr',
+    select: {title: Page.title, summary: Page.summary}
+  })
+  expect(saved).toEqual({title: 'Mon titre', summary: 'Their summary'})
+  unsubscribe()
 })
 
 test('untranslated entries follow the path source until the path is edited', async () => {
@@ -716,6 +765,361 @@ test('invalid fields are reported but do not block publishing', async () => {
     select: Article.summary
   })
   expect(published).toBe('')
+})
+
+async function createConflictFixture() {
+  const Article = Config.document('Article', {
+    fields: {
+      summary: Field.text('Summary'),
+      body: Field.text('Body')
+    }
+  })
+  const config = Config.create({
+    schema: {Article},
+    enableDrafts: true,
+    workspaces: {
+      main: Config.workspace('Main', {
+        source: 'content',
+        roots: {pages: Config.root('Pages', {contains: ['Article']})}
+      })
+    }
+  })
+  const db = new LocalDB(config)
+  await db.sync()
+  const created = await db.create({
+    type: Article,
+    root: 'pages',
+    set: {title: 'Article', summary: 'Summary', body: 'Body'}
+  })
+  const store = createDashboardStore(config, db)
+  await store.get(userPolicyReadyAtom)
+  const entry = await store.get(entryAtoms(created._id))
+  const locale = entry.locales(null)
+  const node = await store.get(locale.selectedNode)
+  const events = new TestEvents()
+  store.set(eventsAtom, events)
+  store.sub(activityAtom, () => {})
+  store.sub(entry.data, () => {})
+  /** Loads the entry again, as after a sync */
+  async function reload() {
+    const {fileHash} = store.get(locale.preferredEntry)
+    events.emit(
+      new IndexEvent({op: 'index', sha: createId(), ids: [created._id]})
+    )
+    while (store.get(locale.preferredEntry).fileHash === fileHash)
+      await new Promise(resolve => setTimeout(resolve))
+    await store.set(locale.refreshEditing)
+  }
+  // Another editor saves after this one loaded the entry
+  await db.update({
+    type: Article,
+    id: created._id,
+    set: {summary: 'Their summary'}
+  })
+  const draft = () =>
+    db.first({
+      type: Article,
+      id: created._id,
+      status: 'draft',
+      select: {title: Article.title, summary: Article.summary}
+    })
+  return {
+    id: created._id,
+    db,
+    store,
+    locale,
+    node,
+    draft,
+    events,
+    reload,
+    Article
+  }
+}
+
+test('merges and saves edits to other fields than saved meanwhile', async () => {
+  const {store, locale, node, draft} = await createConflictFixture()
+  store.set(node.field('title'), 'My title')
+
+  expect(await store.set(locale.saveDraft, node)).toBeTrue()
+  expect(await draft()).toEqual({title: 'My title', summary: 'Their summary'})
+  expect(store.get(locale.mergeNotice)).toBe(
+    'Merged with changes saved meanwhile'
+  )
+  expect(store.get(node.isDirty)).toBeFalse()
+})
+
+test('leaves fields both editors changed to the merge dialog', async () => {
+  const {store, locale, node, draft} = await createConflictFixture()
+  store.set(node.field('title'), 'My title')
+  store.set(node.field('summary'), 'My summary')
+
+  expect(await store.set(locale.saveDraft, node)).toBeFalse()
+  expect(await draft()).toBeNull()
+  const conflict = store.get(locale.conflict)
+  expect(conflict?.merge.conflicts).toMatchObject([
+    {path: ['summary'], labels: ['Summary']}
+  ])
+  // In milliseconds, entries keep it in seconds
+  expect(conflict?.merge.date).toBeWithin(Date.now() - 60_000, Date.now() + 1)
+  // Stamping who saved the entry is not a change to merge
+  expect(conflict?.merge.merged).toEqual([])
+
+  expect(
+    await store.set(locale.resolveConflict, {summary: 'theirs'})
+  ).toBeTrue()
+  expect(await draft()).toEqual({title: 'My title', summary: 'Their summary'})
+  expect(store.get(locale.conflict)).toBeUndefined()
+})
+
+test('a sync does not hide that both editors changed a field', async () => {
+  const {store, locale, node, reload, draft} = await createConflictFixture()
+  store.set(node.field('summary'), 'My summary')
+  await reload()
+  expect(store.get(node.value)).toMatchObject({summary: 'My summary'})
+
+  expect(await store.set(locale.saveDraft, node)).toBeFalse()
+  expect(await draft()).toBeNull()
+  expect(store.get(locale.conflict)?.merge.conflicts).toMatchObject([
+    {base: 'Summary', mine: 'My summary', theirs: 'Their summary'}
+  ])
+})
+
+test('edits stay unsaved until the change that saves them is committed', async () => {
+  const fixture = await createConflictFixture()
+  const {db, store, locale, node, events, reload, Article} = fixture
+  await reload()
+  store.set(node.field('title'), 'My title')
+  const activity: Activity = {
+    id: 'save',
+    type: 'mutation',
+    status: 'failed',
+    operations: [],
+    startedAt: 0
+  }
+  // The dashboard shows the change before the remote takes it
+  events.emit(new ActivityEvent([activity]))
+  await db.update({
+    type: Article,
+    id: fixture.id,
+    set: {title: 'My title'}
+  })
+  await reload()
+  expect(store.get(node.isDirty)).toBeTrue()
+
+  events.emit(new ActivityEvent([{...activity, status: 'succeeded'}]))
+  await store.set(locale.refreshEditing)
+  expect(store.get(node.isDirty)).toBeFalse()
+})
+
+test('edits typed during a save are part of the merge', async () => {
+  const {store, locale, node, draft} = await createConflictFixture()
+  store.set(node.field('title'), 'My title')
+  const saving = store.set(locale.saveDraft, node)
+  store.set(node.field('summary'), 'Typed')
+
+  expect(await saving).toBeFalse()
+  expect(await draft()).toBeNull()
+  store.set(node.field('summary'), 'Typed on')
+  expect(await store.set(locale.resolveConflict, {summary: 'mine'})).toBeTrue()
+  expect(await draft()).toEqual({title: 'My title', summary: 'Typed on'})
+})
+
+test('a save retried later is not a conflict with the edits since', async () => {
+  const fixture = await createConflictFixture()
+  const {db, store, locale, node, reload, Article} = fixture
+  await reload()
+  store.set(node.field('title'), 'A')
+  const mutate = spyOn(db, 'mutate').mockRejectedValue(
+    new PendingMutationError('Offline')
+  )
+  expect(await store.set(locale.saveDraft, node)).toBeFalse()
+  mutate.mockRestore()
+  store.set(node.field('title'), 'AB')
+  await db.update({type: Article, id: fixture.id, set: {title: 'A'}})
+  await reload()
+
+  expect(store.get(node.value)).toMatchObject({title: 'AB'})
+  expect(await store.set(locale.saveDraft, node)).toBeTrue()
+  expect(store.get(locale.mergeNotice)).toBeUndefined()
+})
+
+test('a draft changed meanwhile is not published unseen', async () => {
+  const fixture = await createConflictFixture()
+  const {db, store, locale, node, reload, Article} = fixture
+  await reload()
+  store.set(node.field('title'), 'My draft')
+  await store.set(locale.saveDraft, node)
+  await reload()
+  await db.update({
+    type: Article,
+    id: fixture.id,
+    status: 'draft',
+    set: {summary: 'Unfinished'}
+  })
+
+  const drafts = () => db.count({id: fixture.id, status: 'draft'})
+  await store.set(locale.publishDraft)
+  expect(await drafts()).toBe(1)
+  expect(store.get(locale.mergeNotice)).toContain('before you publish')
+  await reload()
+  await store.set(locale.publishDraft)
+  expect(await drafts()).toBe(0)
+})
+
+test('a translation saved meanwhile is not overwritten by one started', async () => {
+  const Page = Config.document('Page', {fields: {body: Field.text('Body')}})
+  const config = Config.create({
+    schema: {Page},
+    workspaces: {
+      main: Config.workspace('Main', {
+        source: 'content',
+        roots: {
+          pages: Config.root('Pages', {
+            contains: ['Page'],
+            i18n: {locales: ['en', 'fr']}
+          })
+        }
+      })
+    }
+  })
+  const db = new LocalDB(config)
+  await db.sync()
+  const page = {id: 'page', root: 'pages', type: Page}
+  await db.create({
+    ...page,
+    locale: 'en',
+    set: {title: 'English', body: 'Body'}
+  })
+  const store = createDashboardStore(config, db)
+  const events = new TestEvents()
+  store.set(eventsAtom, events)
+  await store.get(userPolicyReadyAtom)
+  const entry = await store.get(entryAtoms('page'))
+  store.sub(entry.data, () => {})
+  const locale = entry.locales('fr')
+  const node = await store.get(locale.selectedNode)
+  store.set(node.field('title'), 'Mon titre')
+  await db.create({...page, locale: 'fr', set: {title: 'Titre', body: 'Corps'}})
+  events.emit(new IndexEvent({op: 'index', sha: 'fr', ids: ['page']}))
+  while (store.get(locale.untranslated))
+    await new Promise(resolve => setTimeout(resolve))
+
+  expect(await store.set(locale.publishEdits, node)).toBeFalse()
+  expect(store.get(locale.conflict)?.merge.conflicts).toMatchObject([
+    {path: ['title'], mine: 'Mon titre', theirs: 'Titre'}
+  ])
+})
+
+test('publishing stops at a draft saved meanwhile', async () => {
+  const fixture = await createConflictFixture()
+  const {db, store, locale, node, Article} = fixture
+  await db.create({
+    type: Article,
+    id: fixture.id,
+    status: 'draft',
+    overwrite: true,
+    set: {title: 'Article', summary: 'Unfinished', body: 'Body'}
+  })
+  store.set(node.field('title'), 'My title')
+
+  const published = () =>
+    db.first({id: fixture.id, status: 'published', select: Entry.title})
+  expect(await store.set(locale.publishEdits, node)).toBeFalse()
+  expect(await published()).toBe('Article')
+  expect(store.get(locale.mergeNotice)).toContain('before you publish')
+  expect(store.get(node.value)).toMatchObject({
+    title: 'My title',
+    summary: 'Unfinished'
+  })
+  expect(await store.set(locale.publishEdits, node)).toBeTrue()
+  expect(await published()).toBe('My title')
+})
+
+test('changes kept over a reload do not hide a conflict', async () => {
+  const {store, locale, node, reload} = await createConflictFixture()
+  const checkpoint = store.get(node.checkpoint)
+  await reload()
+  const {id} = locale.entry
+  store.set(keptEditsAtom, {
+    entryId: id,
+    locale: null,
+    checkpoint,
+    edited: {...checkpoint, summary: 'My summary'}
+  })
+  const reopened = new EntryAtoms(id, locale.entry.data).locales(null)
+  const edited = await store.get(reopened.editNode)
+  expect(store.get(edited.value)).toMatchObject({summary: 'My summary'})
+  expect(await store.set(reopened.saveDraft, edited)).toBeFalse()
+  expect(store.get(reopened.conflict)?.merge.conflicts).toMatchObject([
+    {base: 'Summary', mine: 'My summary', theirs: 'Their summary'}
+  ])
+})
+
+test('changes kept over a reload for another config are merged', async () => {
+  const Page = Config.document('Page', {
+    fields: {
+      // Was a text field
+      body: Field.richText('Body'),
+      // Was named summary
+      intro: Field.text('Intro'),
+      price: Field.number('Price', {initialValue: 1})
+    }
+  })
+  const config = Config.create({
+    schema: {Page},
+    workspaces: {
+      main: Config.workspace('Main', {
+        source: '.',
+        roots: {pages: Config.root('Pages')}
+      })
+    }
+  })
+  const db = new LocalDB(config)
+  await db.sync()
+  const body = [{_type: 'paragraph', content: [{_type: 'text', text: 'Body'}]}]
+  await db.create({
+    type: Page,
+    id: 'migrated',
+    root: 'pages',
+    set: {title: 'Page', path: 'page', body, intro: 'Summary'} as object
+  })
+  const store = createDashboardStore(config, db)
+  await store.get(userPolicyReadyAtom)
+  const checkpoint = {
+    title: 'Page',
+    path: 'page',
+    body: 'Body',
+    summary: 'Summary'
+  }
+  store.set(keptEditsAtom, {
+    entryId: 'migrated',
+    locale: null,
+    checkpoint,
+    edited: {
+      ...checkpoint,
+      title: 'My title',
+      body: 'My body',
+      summary: 'My summary'
+    }
+  })
+  const locale = (await store.get(entryAtoms('migrated'))).locales(null)
+  const node = await store.get(locale.editNode)
+  // Nothing is lost without a question
+  expect(await store.set(locale.saveDraft, node)).toBeFalse()
+  expect(store.get(locale.conflict)?.merge.conflicts).toMatchObject([
+    {path: ['summary'], mine: 'My summary', theirs: undefined},
+    {path: ['body'], mine: 'My body', theirs: body}
+  ])
+  expect(
+    await store.set(locale.resolveConflict, {body: 'theirs', summary: 'theirs'})
+  ).toBeTrue()
+  const saved = await db.first({
+    id: 'migrated',
+    status: 'preferDraft',
+    select: Entry.data
+  })
+  expect(saved).toMatchObject({title: 'My title', body, intro: 'Summary'})
+  expect(saved).not.toHaveProperty('summary')
 })
 
 test('a node being edited follows changes saved from elsewhere', async () => {
